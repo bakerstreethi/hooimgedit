@@ -122,6 +122,16 @@ class RemoteTest(unittest.TestCase):
         with urllib.request.urlopen(f"{self.base}/api/document?id={document['id']}&token={result['token']}") as response:
             self.assertEqual(json.loads(response.read())['id'], document['id'])
 
+    def test_in_chat_view_is_offered(self):
+        _, body = rpc(self.base, 'tools/list', key='k1')
+        tool = [t for t in body['result']['tools'] if t['name'] == 'open_poster_editor'][0]
+        self.assertEqual(tool['_meta']['ui']['resourceUri'], 'ui://hooimgedit/editor')
+        _, body = rpc(self.base, 'resources/read', {'uri': 'ui://hooimgedit/editor'}, key='k1')
+        content = body['result']['contents'][0]
+        self.assertEqual(content['mimeType'], 'text/html;profile=mcp-app')
+        self.assertIn(self.base, content['_meta']['ui']['csp']['frameDomains'])
+        self.assertIn('ui/initialize', content['text'])
+
     def test_scale_manifest(self):
         scaled = remote.scale_manifest({'paper': [10, 20], 'texts': [{'box': [1, 2, 3, 4]}],
                                         'photos': [{'polygon': [[1, 1], [2, 2]]}]}, [100, 100], [200, 300])

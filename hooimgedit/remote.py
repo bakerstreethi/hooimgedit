@@ -35,6 +35,28 @@ from . import service
 MAX_BYTES = int(float(os.environ.get('HOOIMGEDIT_MAX_UPLOAD_MB', '12'))*1024*1024)
 MANIFEST_KEYS = {'texts', 'photos', 'subjects', 'paper', 'font', 'textDefaults'}
 PROTOCOL = '2025-11-25'
+EDITOR_URI = 'ui://hooimgedit/editor'
+APP_MIME = 'text/html;profile=mcp-app'
+
+# In-chat view: a thin page that shows the hosted editor (the editorUrl from the tool result) inside the chat.
+APP_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;font:15px system-ui;background:#fff}iframe{border:0;width:100%;height:100%;display:block}
+#bar{padding:8px 12px;display:flex;gap:10px;align-items:center;border-bottom:1px solid #e4e7ee}#bar a,#bar button{color:#6242b3;font:inherit;background:none;border:0;text-decoration:underline;cursor:pointer}
+#w{padding:24px;color:#7a8498}</style>
+<div id=w>Preparing the editor…</div>
+<script>
+const send=m=>parent.postMessage({jsonrpc:'2.0',...m},'*');let shown=false;
+function show(url){if(shown||!/^https:\/\/|^http:\/\/127\.0\.0\.1|^http:\/\/localhost/.test(url))return;shown=true;
+  document.body.innerHTML='<div id=bar><button id=o>Open in browser ↗</button></div><iframe allow="clipboard-write" src="'+url.replace(/"/g,'')+'"></iframe>';
+  o.onclick=()=>send({id:Date.now(),method:'ui/open-link',params:{url}});
+  const f=document.querySelector('iframe');f.style.height='calc(100% - 41px)';}
+addEventListener('message',ev=>{const m=ev.data;if(!m||m.jsonrpc!=='2.0')return;
+  if(m.id===1&&m.result){send({method:'ui/notifications/initialized',params:{}});return;}
+  if(m.method==='ui/notifications/tool-result'){const p=m.params||{};let u=p.structuredContent?.editorUrl;
+    if(!u){try{u=JSON.parse((p.content||[]).find(c=>c.type==='text').text).editorUrl;}catch(e){}}
+    if(u)show(u);}});
+send({id:1,method:'ui/initialize',params:{protocolVersion:'2026-01-26',appInfo:{name:'HooImgEdit',version:'0.1.0'},appCapabilities:{}}});
+</script>"""
 
 TOOLS = [
     {'name': 'create_upload',
@@ -361,15 +383,23 @@ def make_handler(base_url):
                 return self.send(202, b'', 'text/plain')
             try:
                 if method == 'initialize':
-                    result = {'protocolVersion': PROTOCOL, 'capabilities': {'tools': {}},
+                    result = {'protocolVersion': PROTOCOL, 'capabilities': {'tools': {}, 'resources': {}},
                               'serverInfo': {'name': 'hooimgedit', 'version': '0.1.0'}}
                 elif method == 'ping':
                     result = {}
                 elif method == 'tools/list':
-                    result = {'tools': TOOLS}
+                    result = {'tools': [dict(t, _meta={'ui': {'resourceUri': EDITOR_URI}}) if t['name'] == 'open_poster_editor' else t for t in TOOLS]}
+                elif method == 'resources/list':
+                    result = {'resources': [{'uri': EDITOR_URI, 'name': 'HooImgEdit poster editor', 'mimeType': APP_MIME}]}
+                elif method == 'resources/read':
+                    if params.get('uri') != EDITOR_URI:
+                        raise ValueError('Unknown resource')
+                    origin = self.base()
+                    result = {'contents': [{'uri': EDITOR_URI, 'mimeType': APP_MIME, 'text': APP_PAGE,
+                                            '_meta': {'ui': {'prefersBorder': True, 'csp': {'frameDomains': [origin], 'connectDomains': [origin]}}}}]}
                 elif method == 'tools/call':
                     output = call_tool(params['name'], params.get('arguments') or {}, self.base())
-                    result = {'content': [{'type': 'text', 'text': json.dumps(output, ensure_ascii=False)}]}
+                    result = {'content': [{'type': 'text', 'text': json.dumps(output, ensure_ascii=False)}], 'structuredContent': output}
                 else:
                     raise ValueError('Unsupported method')
                 return self.send(200, {'jsonrpc': '2.0', 'id': identifier, 'result': result})

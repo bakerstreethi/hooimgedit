@@ -1,12 +1,12 @@
 let $=s=>document.querySelector(s), query=new URL(location).searchParams,token=query.get('token');const coarse=matchMedia('(pointer:coarse)').matches;let pending=null;
 const zh={pick:'＋ 选择海报图片',pickhelp:'从相册或文件里选你要编辑的那张海报，选好后自动生成可编辑图层。',background:'＋ 替换背景图',tabphotos:'图片',tablayers:'图层',tabprops:'属性',photos:'图片',addphotos:'＋ 添加图片',trayhelp:'上传或粘贴（Ctrl/⌘+V）图片，再把缩略图拖到图位上；或先选中图位再点缩略图。',subtitle:'修改内容，保留设计',preview:'预览',save:'保存',export:'导出 PNG',upload:'＋ 打开海报',layers:'图层',notice:'文字识别和字体匹配为候选结果，发布前请检查。普通编辑不消耗 AI token。',properties:'属性',instruction:'点击选中，双击文字直接编辑。拖动框移动，拖动角点调整大小。',text:'文字',size:'字号',color:'颜色',font:'字体名称',weight:'字重',align:'对齐',spacing:'行距',replace:'＋ 替换选中图片',palette:'原图色盘',restore:'恢复原始颜色',palettehelp:'色盘作用于选中文字。原始颜色始终保留。'};
 const english=Object.fromEntries([...document.querySelectorAll('[data-i18n]')].map(e=>[e.dataset.i18n,e.textContent]));
-let language=localStorage.getItem('hooimgedit-language')||'en',doc,selected,preview=false,zoom=1,saveTimer,saveFlight=Promise.resolve(),dirty=0;
+const store={get:k=>{try{return localStorage.getItem(k);}catch(e){return null;}},set:(k,v)=>{try{localStorage.setItem(k,v);}catch(e){}}};let language=store.get('hooimgedit-language')||(/^zh/i.test(navigator.language)?'zh':'en'),doc,selected,preview=false,zoom=1,saveTimer,saveFlight=Promise.resolve(),dirty=0;
 const image=src=>new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=reject;i.src=src;});
 const fileData=file=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file);});
 const api=async(path,body)=>{const r=await fetch('/api/'+path+(path.includes('?')?'&':'?')+'token='+encodeURIComponent(token),body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const result=await r.json();if(!r.ok)throw Error(result.error);return result;};
 function translate(){document.documentElement.lang=language==='zh'?'zh-CN':'en';for(const e of document.querySelectorAll('[data-i18n]'))e.textContent=(language==='zh'?zh:english)[e.dataset.i18n]||english[e.dataset.i18n];$('#language').textContent=language==='zh'?'English':'中文';}
-$('#language').onclick=()=>{language=language==='zh'?'en':'zh';localStorage.setItem('hooimgedit-language',language);translate();};translate();
+$('#language').onclick=()=>{language=language==='zh'?'en':'zh';store.set('hooimgedit-language',language);translate();};translate();
 const status=(en,cn)=>$('#status').textContent=language==='zh'?cn:en;
 let tray=[];
 const all=()=>[...(doc.imageFrames||[]),...doc.layers];

@@ -66,3 +66,10 @@ hooimgedit serve-remote --host 0.0.0.0 --port 8080       # put TLS in front (rev
 picks the poster file once (`POST /api/pending`), and the service builds the layers then. This is the default because many
 assistant sandboxes cannot reach a third-party host. The editor also works on phones: tap text to type, tap a photo area to
 choose a picture, use the round handles to move or resize, and the tabs at the bottom open photos, layers and properties.
+
+## Inside the chat (MCP Apps)
+
+`open_poster_editor` declares a `ui://hooimgedit/editor` view. Hosts that support MCP Apps show the hosted editor inside the
+conversation (the view is a thin frame around `editorUrl`; the server declares its own origin as the allowed frame and connect
+domain). Hosts that do not will just show the `editorUrl` link. Tested only against a mock host so far, not in real Claude,
+ChatGPT or Gemini clients. If a host's sandbox blocks file pickers in nested frames, use "Open in browser".
