@@ -47,7 +47,7 @@ Get the picture size (`python3 -c "from PIL import Image;print(Image.open('POSTE
 python3 hoo.py page POSTER.png manifest.json -o poster-editor.html --image-size W H
 ```
 
-Writes ONE self-contained HTML file (`W H` = the size you saw). Show it in the chat: publish it as an artifact if you have an artifact tool, otherwise send the file. Tell the person that photo swapping and PNG export need the file opened in a normal browser (chat previews often block page scripts), while the text lines can be typed right in the preview. Tell the person: tap a line to retype it, tap a photo area to choose a new picture, "Replace background" swaps the backdrop, export gives a PNG (long-press to save on a phone). Say how many text lines and photo areas are editable and what you left out.
+Writes ONE self-contained HTML file (`W H` = the size you saw). Show it in the chat: publish it as an artifact if you have an artifact tool, otherwise send the file. Also send `layers.json`. The most reliable way to edit on a phone: open https://bakerstreethi.github.io/hooimgedit/editor/ in the browser, tap the open-file button and choose `layers.json` (it is read in the browser, nothing is uploaded). Tell the person that photo swapping and PNG export need the file opened in a normal browser (chat previews often block page scripts), while the text lines can be typed right in the preview. Tell the person: tap a line to retype it, tap a photo area to choose a new picture, "Replace background" swaps the backdrop, export gives a PNG (long-press to save on a phone). Say how many text lines and photo areas are editable and what you left out.
 
 ## Step 2b: finished PNG
 

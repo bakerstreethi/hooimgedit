@@ -9,7 +9,7 @@ WEB = Path(__file__).parent/'web'
 
 BRIDGE = r"""
 // ---- open any poster: layer file, or the host (MCP Apps) hands the document over ----
-function loadDocument(d){doc=d;selected=null;preview=false;zoom=Math.min(1,600/doc.width);$('#empty')?.remove();render();status('Ready · click a layer to edit','已就绪 · 点击图层编辑');}
+function loadDocument(d){doc=d;selected=null;preview=false;zoom=fit();$('#empty')?.remove();render();status('Ready · click a layer to edit','已就绪 · 点击图层编辑');}
 {const label=$('#upload');label.accept='.json,application/json';const span=label.parentElement.querySelector('span');span.removeAttribute('data-i18n');span.textContent=language==='zh'?'＋ 打开图层文件 (.json)':'＋ Open layers file (.json)';
  label.onchange=async e=>{const f=e.target.files[0];if(!f)return;try{loadDocument(JSON.parse(await f.text()));}catch(err){status('Not a HooImgEdit layer file','不是 HooImgEdit 图层文件');}e.target.value='';};}
 if(!doc){const m=document.createElement('div');m.id='empty';m.innerHTML=language==='zh'?'<h3>还没有打开海报</h3><p>在 AI 对话里让 Claude 分析你的海报并打开编辑器；或点左上角“打开图层文件”，选择工具生成的 .json。</p>':'<h3>No poster open yet</h3><p>Ask Claude to analyse your poster in the chat and open the editor, or use “Open layers file” and pick the .json the tool made.</p>';$('#workspace').prepend(m);}

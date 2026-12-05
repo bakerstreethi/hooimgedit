@@ -546,6 +546,7 @@ def build_parser():
     page_cmd.add_argument('image')
     page_cmd.add_argument('manifest',help='JSON file or inline JSON')
     page_cmd.add_argument('-o','--output',default='poster-editor.html')
+    page_cmd.add_argument('--json',help='also write the layer document as a .json file (open it at the static editor page)')
     page_cmd.add_argument('--image-size',nargs=2,type=int,metavar=('W','H'),help='size of the picture as the manifest coordinates see it (rescaled if the file differs)')
     html_cmd=commands.add_parser('html',help='write one self-contained HTML editor file for a layer document (for AI-chat artifacts)')
     html_cmd.add_argument('id',help='document ID from `layers`')
@@ -609,7 +610,10 @@ def main(argv=None):
             document=layers_poster(args.image,scale_manifest(manifest,list(args.image_size) if args.image_size else None,actual))
             target=Path(args.output).expanduser().resolve()
             target.write_text(standalone_html(read_doc(document['id'])),encoding='utf-8')
-            return cli_json({'output':str(target),'bytes':target.stat().st_size,'textLayers':len(document['layers']),'documentId':document['id']})
+            result={'output':str(target),'bytes':target.stat().st_size,'textLayers':len(document['layers']),'documentId':document['id']}
+            if args.json:
+                jt=Path(args.json).expanduser().resolve();jt.write_text(json.dumps(read_doc(document['id']),ensure_ascii=False),encoding='utf-8');result['layersFile']=str(jt)
+            return cli_json(result)
         if command=='html':
             from .standalone import standalone_html
             target=Path(args.output).expanduser().resolve()

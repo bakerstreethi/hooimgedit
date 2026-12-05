@@ -40,7 +40,7 @@ python3 hoo.py edit POSTER.png -r "MAKE ROOM" "慢下来" -r "FOR SLOW DAYS" "�
    - `texts`: `[{"box":[...],"text":"wording as it is NOW","align":"left|center"}]`, one tight box per line. Read the wording yourself; OCR is unreliable on stylised lettering. Optional `fill`, `rotate`, `font` `{"family":"...","weight":700}`, `textDefaults`.
    - `photos`: `[{"polygon":[[x,y],...]}]`, a rough outline of each photo area (`"band":0` for an exact shape such as a circle). End a polygon above any ribbon or label that overlaps it.
    - `subjects`: boxes of stickers, tags or labels that lie on a photo and must stay on top (`"mode":"paper"` for paper tags, with top-level `"paper":[x,y]` at a point of plain paper).
-3. Run `python3 hoo.py page POSTER.png manifest.json -o poster-editor.html --image-size W H` (W H = the size you saw). It writes ONE self-contained HTML file.
+3. Run `python3 hoo.py page POSTER.png manifest.json -o poster-editor.html --json layers.json --image-size W H` (W H = the size you saw). It writes ONE self-contained HTML file.
 4. Show `poster-editor.html` in the chat: publish it as an artifact if you have an artifact tool, otherwise send the file. Tell the person: tap a line to retype it, tap a photo area to choose a new picture, "Replace background" swaps the backdrop, export gives a PNG (long-press to save on a phone).
 5. Say how many text lines and photo areas are editable and what you left out.
 

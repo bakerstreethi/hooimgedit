@@ -77,6 +77,11 @@ def main():
     shutil.copy(ROOT/'LICENSE', OUT/'LICENSE')
     for p in OUT.rglob('__pycache__'):
         shutil.rmtree(p)
+    sys.path.insert(0, str(ROOT))
+    from hooimgedit.standalone import standalone_html
+    site = ROOT/'docs'/'editor'
+    site.mkdir(parents=True, exist_ok=True)
+    (site/'index.html').write_text(standalone_html(None), encoding='utf-8')
     zip_path = ROOT/'dist'/'hooimgedit-skill.zip'
     zip_path.parent.mkdir(exist_ok=True)
     zip_path.unlink(missing_ok=True)

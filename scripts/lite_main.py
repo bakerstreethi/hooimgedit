@@ -7,6 +7,7 @@ def main(argv=None):
         cmd.add_argument('image')
         cmd.add_argument('manifest', help='JSON file or inline JSON')
         cmd.add_argument('-o', '--output')
+    page.add_argument('--json', help='also write the layer document as a .json file (open it at the hosted static editor page)')
     page.add_argument('--image-size', nargs=2, type=int, metavar=('W', 'H'), help='size of the picture as the manifest coordinates see it')
     args = parser.parse_args(argv)
     DATA.mkdir(parents=True, exist_ok=True)
@@ -24,6 +25,10 @@ def main(argv=None):
             target = Path(args.output or 'poster-editor.html').expanduser().resolve()
             target.write_text(standalone_html(read_doc(document['id'])), encoding='utf-8')
             result = {'output': str(target), 'bytes': target.stat().st_size, 'textLayers': len(document['layers'])}
+            if args.json:
+                jtarget = Path(args.json).expanduser().resolve()
+                jtarget.write_text(json.dumps(read_doc(document['id']), ensure_ascii=False), encoding='utf-8')
+                result['layersFile'] = str(jtarget)
         else:
             output = args.output or str(source.with_name(source.stem+'-recomposed.png'))
             result = recompose_poster(source, manifest, output, True)
