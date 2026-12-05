@@ -148,6 +148,13 @@ save. Automatic layer detection for an arbitrary poster still needs the AI to wr
 the manifest once; nothing in the page does OCR. See
 [the menu-poster case](docs/case-study-menu.md) for measured costs.
 
+## Hosted service (online)
+
+`hooimgedit serve-remote` is the online mode: MCP over HTTP, one-time upload addresses, shareable editor links, API key.
+An assistant calls `create_upload`, sends the picture to that address, then `open_poster_editor` with the upload ID and the
+manifest; the service does all pixel work and returns a link. See [docs/hosted.md](docs/hosted.md) for deployment, safety
+rules and what is still missing (accounts, OAuth, quotas, clean-up).
+
 ## Run the editor locally
 
 Python 3.10+; macOS with Xcode Command Line Tools, or Linux with Tesseract and the

@@ -140,6 +140,13 @@ person a layer file; they give you a picture and get an editor.
    to get one self-contained page. Hosts that cannot show pages get a text summary only.
 4. Tell the person what is editable (how many text lines and photo areas) and what you left out.
 
+### Hosted service (MCP over HTTP)
+
+If the connected server offers `create_upload` and `open_poster_editor(uploadId | imageUrl, manifest)`, it is the hosted
+service (docs/hosted.md): call `create_upload`, send the image bytes to `uploadUrl` with an HTTP POST (or give the
+address to the person to upload in a browser), write the manifest as above (no `path`, no photo `image` paths), call
+`open_poster_editor`, and give the person the returned `editorUrl`. Do not paste image data into tool arguments.
+
 ## Editor mode: when the user wants to adjust by hand
 
 Offer it when the user wants to move things, pick a photo by eye, or fine-tune

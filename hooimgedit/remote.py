@@ -1,0 +1,331 @@
+"""Hosted mode: one web service that AI platforms and people can both reach.
+
+  POST /mcp                 MCP over Streamable HTTP (JSON responses): tools create_upload, open_poster_editor
+  POST /upload/<ticket>     raw image bytes -> {"uploadId"}   (ticket comes from create_upload; 15 minutes)
+  GET  /upload/<ticket>     a small page where a person can pick the picture in a browser
+  GET  /e/<docId>?k=<key>   the editor for one document (the key is derived from a server secret)
+  GET  /healthz
+
+The picture never travels through the model: the assistant passes an upload ID or an https image URL plus the
+manifest it wrote after looking at the picture. Everything else (cut-out, measuring, erasing, layers) runs here.
+Server files cannot be chosen by a caller: no `path` arguments, no photo paths inside a manifest.
+
+Environment: HOOIMGEDIT_PUBLIC_URL (links in results), HOOIMGEDIT_API_KEY (Bearer key for /mcp; strongly
+recommended on the internet), HOOIMGEDIT_SECRET (signs links; generated and kept in the data folder if unset),
+HOOIMGEDIT_MAX_UPLOAD_MB (default 12), HOOIMGEDIT_ALLOW_PRIVATE_URLS=1 (tests only).
+"""
+import hashlib
+import hmac
+import io
+import ipaddress
+import json
+import os
+import secrets
+import socket
+import time
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from . import service
+
+MAX_BYTES = int(float(os.environ.get('HOOIMGEDIT_MAX_UPLOAD_MB', '12'))*1024*1024)
+MANIFEST_KEYS = {'texts', 'photos', 'subjects', 'paper', 'font', 'textDefaults'}
+PROTOCOL = '2025-11-25'
+
+TOOLS = [
+    {'name': 'create_upload',
+     'description': 'Get a one-time upload address (valid 15 minutes) for the poster image. Send the image bytes to it with an '
+                    'HTTP POST (for example `curl --data-binary @poster.png URL`), or give the URL to the person, who can pick the '
+                    'file in a browser. The reply holds an uploadId; pass it to open_poster_editor. The image never has to pass through the model.',
+     'inputSchema': {'type': 'object', 'properties': {}, 'required': []}},
+    {'name': 'open_poster_editor',
+     'description': 'Look at the poster yourself once, then give this tool the picture (uploadId from create_upload, or an https imageUrl) and a manifest: '
+                    'texts [{box:[x0,y0,x1,y1], text: wording as it is now, align?, rotate?, fill?, font?}], photos [{polygon:[[x,y],..], band?}] for photo areas, '
+                    'subjects [{box, mode?}] for stickers/tags/labels that lie on a photo and must stay, paper [x,y], font, textDefaults. '
+                    'Coordinates are pixels of the original image. The service does all cut-out, measuring, erasing and layer building with no further model call, '
+                    'and returns an editorUrl: give it to the person; they click text to retype it and drop pictures on the photo areas.',
+     'inputSchema': {'type': 'object', 'properties': {
+         'uploadId': {'type': 'string'}, 'imageUrl': {'type': 'string', 'description': 'https URL of the image (alternative to uploadId)'},
+         'manifest': {'type': 'object'}}, 'required': ['manifest']}},
+]
+
+
+def _secret():
+    env = os.environ.get('HOOIMGEDIT_SECRET')
+    if env:
+        return env.encode()
+    path = service.DATA/'.secret'
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(secrets.token_hex(32))
+        path.chmod(0o600)
+    return path.read_text().strip().encode()
+
+
+def _sign(*parts):
+    return hmac.new(_secret(), ':'.join(parts).encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def doc_key(doc_id):
+    return _sign('doc', doc_id)
+
+
+def make_ticket(ttl=900):
+    expires = str(int(time.time())+ttl)
+    return expires+'.'+_sign('upload', expires)
+
+
+def ticket_ok(ticket):
+    try:
+        expires, signature = ticket.split('.', 1)
+        return int(expires) >= time.time() and hmac.compare_digest(signature, _sign('upload', expires))
+    except ValueError:
+        return False
+
+
+def upload_dir():
+    return service.DATA/'uploads'
+
+
+def store_image(raw):
+    """Validate, normalise to PNG, store; returns the upload ID."""
+    from PIL import Image
+    if not raw or len(raw) > MAX_BYTES:
+        raise ValueError(f'Image must be between 1 byte and {MAX_BYTES//1024//1024} MB')
+    Image.MAX_IMAGE_PIXELS = 36000000
+    try:
+        image = Image.open(io.BytesIO(raw))
+        image.load()
+    except Exception as error:
+        raise ValueError('That is not an image the service can read') from error
+    if max(image.size) > 8000:
+        raise ValueError('Image is larger than 8000 px on a side')
+    identifier = secrets.token_hex(12)
+    upload_dir().mkdir(parents=True, exist_ok=True)
+    image.convert('RGB').save(upload_dir()/(identifier+'.png'))
+    return identifier
+
+
+def _public_host(host):
+    if os.environ.get('HOOIMGEDIT_ALLOW_PRIVATE_URLS') == '1':
+        return True
+    try:
+        addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
+    except socket.gaierror:
+        return False
+    return bool(addresses) and all(ipaddress.ip_address(a.split('%')[0]).is_global for a in addresses)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def fetch_image(url):
+    """Download an image from a URL the caller gave; refuses non-http(s), private addresses and redirects."""
+    parts = urlsplit(url)
+    if parts.scheme not in ('http', 'https') or not parts.hostname:
+        raise ValueError('imageUrl must be an http(s) URL')
+    if not _public_host(parts.hostname):
+        raise ValueError('imageUrl must point to a public host')
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        with opener.open(urllib.request.Request(url, headers={'User-Agent': 'hooimgedit'}), timeout=15) as response:
+            raw = response.read(MAX_BYTES+1)
+    except urllib.error.URLError as error:
+        raise ValueError(f'Could not download imageUrl: {error.reason if hasattr(error, "reason") else error}') from error
+    return store_image(raw)
+
+
+def clean_manifest(manifest):
+    if not isinstance(manifest, dict):
+        raise ValueError('manifest must be an object')
+    extra = set(manifest) - MANIFEST_KEYS
+    if extra:
+        raise ValueError('Unsupported manifest keys for the hosted service: ' + ', '.join(sorted(extra)))
+    manifest = json.loads(json.dumps(manifest))
+    for photo in manifest.get('photos') or []:
+        photo.pop('image', None)       # no server file paths; the person drops pictures in the editor
+    if len(manifest.get('texts') or []) > 80 or len(manifest.get('photos') or []) > 20:
+        raise ValueError('Too many texts or photos')
+    return manifest
+
+
+def call_tool(name, args, base):
+    if name == 'create_upload':
+        ticket = make_ticket()
+        return {'uploadUrl': f'{base}/upload/{ticket}', 'method': 'POST', 'expiresInSeconds': 900,
+                'browserPage': 'Open uploadUrl in a browser to pick the file by hand.'}
+    if name == 'open_poster_editor':
+        if args.get('path'):
+            raise ValueError('The hosted service does not read server paths; use uploadId or imageUrl')
+        upload_id = args.get('uploadId')
+        if upload_id is None and args.get('imageUrl'):
+            upload_id = fetch_image(args['imageUrl'])
+        if not isinstance(upload_id, str) or not upload_id.isalnum() or len(upload_id) != 24:
+            raise ValueError('Give uploadId (from create_upload) or imageUrl')
+        image = upload_dir()/(upload_id+'.png')
+        if not image.is_file():
+            raise ValueError('Unknown or expired uploadId')
+        document = service.layers_poster(image, clean_manifest(args.get('manifest')))
+        link = f"{base}/e/{document['id']}?k={doc_key(document['id'])}"
+        return {'editorUrl': link, 'documentId': document['id'], 'textLayers': len(document['layers']),
+                'photoFrames': len(document['imageFrames']),
+                'next': 'Give editorUrl to the person. Click text to retype it; drop or paste pictures onto photo areas.'}
+    raise ValueError('Unknown tool')
+
+
+def make_handler(base_url):
+    api_key = os.environ.get('HOOIMGEDIT_API_KEY')
+    web = service.ROOT/'web'
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = 'hooimgedit'
+
+        def log_message(self, *args):
+            pass
+
+        def base(self):
+            return (base_url or f"http://{self.headers.get('Host', 'localhost')}").rstrip('/')
+
+        def send(self, status, body, mime='application/json', headers=None):
+            data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
+            self.send_response(status)
+            self.send_header('Content-Type', mime)
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Content-Length', str(len(data)))
+            for key, value in (headers or {}).items():
+                self.send_header(key, value)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def bearer_ok(self):
+            if not api_key:
+                return True
+            supplied = self.headers.get('Authorization', '')
+            return supplied.startswith('Bearer ') and hmac.compare_digest(supplied[7:], api_key)
+
+        def key_ok(self, doc_id, token):
+            try:
+                return isinstance(token, str) and hmac.compare_digest(token, doc_key(doc_id))
+            except Exception:
+                return False
+
+        def body(self, limit):
+            size = int(self.headers.get('Content-Length', 0))
+            if not 0 < size <= limit:
+                raise ValueError('Request body missing or too large')
+            return self.rfile.read(size)
+
+        def do_GET(self):
+            parts = urlsplit(self.path)
+            query = parse_qs(parts.query)
+            route = parts.path
+            try:
+                if route == '/healthz':
+                    return self.send(200, {'ok': True})
+                if route.startswith('/e/'):
+                    doc_id = route[3:]
+                    service.doc_path(doc_id)
+                    key = query.get('k', [''])[0]
+                    if not self.key_ok(doc_id, key):
+                        return self.send(403, {'error': 'Invalid editor link'})
+                    return self.send(302, b'', 'text/plain', {'Location': f'/?token={key}&id={doc_id}'})
+                if route.startswith('/upload/'):
+                    if not ticket_ok(route[8:]):
+                        return self.send(403, {'error': 'Upload address expired or invalid'})
+                    return self.send(200, UPLOAD_PAGE.replace('__TICKET__', route[8:]).encode(), 'text/html; charset=utf-8')
+                if route == '/api/document':
+                    doc_id = query.get('id', [''])[0]
+                    if not self.key_ok(doc_id, query.get('token', [''])[0]):
+                        return self.send(403, {'error': 'Invalid editor session'})
+                    return self.send(200, service.read_doc(doc_id))
+                file = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css'}.get(route)
+                if not file:
+                    return self.send(404, {'error': 'Not found'})
+                mime = {'index.html': 'text/html; charset=utf-8', 'app.js': 'application/javascript', 'style.css': 'text/css'}[file]
+                return self.send(200, (web/file).read_bytes(), mime)
+            except Exception as error:
+                return self.send(400, {'error': str(error)})
+
+        def do_POST(self):
+            parts = urlsplit(self.path)
+            route = parts.path
+            try:
+                origin = self.headers.get('Origin')
+                if origin and route.startswith('/api/') and urlsplit(origin).netloc != self.headers.get('Host'):
+                    return self.send(403, {'error': 'Cross-origin request rejected'})
+                if route == '/mcp':
+                    if not self.bearer_ok():
+                        return self.send(401, {'error': 'Missing or wrong API key'}, headers={'WWW-Authenticate': 'Bearer'})
+                    return self.mcp(json.loads(self.body(20_000_000)))
+                if route.startswith('/upload/'):
+                    if not ticket_ok(route[8:]):
+                        return self.send(403, {'error': 'Upload address expired or invalid'})
+                    return self.send(200, {'uploadId': store_image(self.body(MAX_BYTES))})
+                if route in ('/api/save', '/api/png'):
+                    payload = json.loads(self.body(45_000_000))
+                    token = parse_qs(parts.query).get('token', [''])[0]
+                    if not self.key_ok(payload.get('id'), token):
+                        return self.send(403, {'error': 'Invalid editor session'})
+                    if route == '/api/save':
+                        return self.send(200, service.save_doc(payload))
+                    import base64
+                    doc = service.read_doc(payload['id'])
+                    if payload['revision'] != doc['revision']:
+                        raise ValueError('Stale PNG revision')
+                    raw = base64.b64decode(payload['png'].split(',')[-1], validate=True)
+                    if not raw.startswith(b'\x89PNG\r\n\x1a\n'):
+                        raise ValueError('Expected PNG')
+                    (service.DATA/(doc['id']+'.png')).write_bytes(raw)
+                    return self.send(200, {'saved': True})
+                if route == '/api/analyze':
+                    return self.send(403, {'error': 'Open the poster through your AI assistant or the upload address; the hosted editor opens prepared documents.'})
+                return self.send(404, {'error': 'Unknown endpoint'})
+            except Exception as error:
+                return self.send(400, {'error': str(error)})
+
+        def mcp(self, request):
+            if isinstance(request, list):
+                return self.send(400, {'jsonrpc': '2.0', 'id': None, 'error': {'code': -32600, 'message': 'Batches are not supported'}})
+            identifier, method, params = request.get('id'), request.get('method'), request.get('params') or {}
+            if identifier is None:                      # notification
+                return self.send(202, b'', 'text/plain')
+            try:
+                if method == 'initialize':
+                    result = {'protocolVersion': PROTOCOL, 'capabilities': {'tools': {}},
+                              'serverInfo': {'name': 'hooimgedit', 'version': '0.1.0'}}
+                elif method == 'ping':
+                    result = {}
+                elif method == 'tools/list':
+                    result = {'tools': TOOLS}
+                elif method == 'tools/call':
+                    output = call_tool(params['name'], params.get('arguments') or {}, self.base())
+                    result = {'content': [{'type': 'text', 'text': json.dumps(output, ensure_ascii=False)}]}
+                else:
+                    raise ValueError('Unsupported method')
+                return self.send(200, {'jsonrpc': '2.0', 'id': identifier, 'result': result})
+            except Exception as error:
+                return self.send(200, {'jsonrpc': '2.0', 'id': identifier, 'error': {'code': -32602, 'message': str(error)}})
+
+    return Handler
+
+
+UPLOAD_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Upload a poster</title>
+<body style="font:16px system-ui;max-width:520px;margin:12vh auto;padding:0 20px;text-align:center">
+<h2>Upload the poster</h2><p>Pick the picture, then tell your assistant to continue.</p>
+<input id=f type=file accept="image/*"><p id=r style="word-break:break-all"></p>
+<script>f.onchange=async()=>{const x=f.files[0];if(!x)return;r.textContent='Uploading...';
+const p=await fetch(location.pathname,{method:'POST',body:x});const j=await p.json();
+r.textContent=j.uploadId?'Done. uploadId: '+j.uploadId:'Failed: '+(j.error||p.status);};</script>"""
+
+
+def serve_remote(host='0.0.0.0', port=8080, public_url=None):
+    public_url = public_url or os.environ.get('HOOIMGEDIT_PUBLIC_URL')
+    _secret()
+    server = ThreadingHTTPServer((host, port), make_handler(public_url))
+    return server

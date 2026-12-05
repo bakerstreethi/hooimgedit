@@ -1,0 +1,129 @@
+import json
+import os
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from hooimgedit import remote, service
+
+
+def post(url, body, headers=None):
+    request = urllib.request.Request(url, data=body, headers=headers or {}, method='POST')
+    try:
+        with urllib.request.urlopen(request) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read()
+
+
+def rpc(base, method, params=None, key=None, ident=1):
+    headers = {'Content-Type': 'application/json'}
+    if key:
+        headers['Authorization'] = 'Bearer ' + key
+    status, raw = post(base+'/mcp', json.dumps({'jsonrpc': '2.0', 'id': ident, 'method': method, 'params': params or {}}).encode(), headers)
+    return status, json.loads(raw) if raw else None
+
+
+def poster_bytes():
+    poster = np.full((400, 300, 3), (205, 225, 240), np.uint8)
+    poster[40:200, 20:280] = (60, 90, 40)
+    cv2.putText(poster, 'OLD', (40, 330), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (30, 40, 90), 3)
+    return cv2.imencode('.png', poster)[1].tobytes()
+
+
+MANIFEST = {'paper': [10, 380], 'texts': [{'box': [30, 290, 200, 345], 'text': 'OLD', 'align': 'left'}],
+            'photos': [{'polygon': [[20, 40], [280, 40], [280, 200], [20, 200]], 'image': '/etc/passwd'}]}
+
+
+class RemoteTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = service.DATA
+        service.DATA = Path(self.tmp.name)
+        os.environ['HOOIMGEDIT_API_KEY'] = 'k1'
+        self.server = remote.serve_remote('127.0.0.1', 0)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.base = f'http://127.0.0.1:{self.server.server_port}'
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        os.environ.pop('HOOIMGEDIT_API_KEY', None)
+        os.environ.pop('HOOIMGEDIT_ALLOW_PRIVATE_URLS', None)
+        service.DATA = self.old
+        self.tmp.cleanup()
+
+    def tool(self, name, args, key='k1'):
+        status, body = rpc(self.base, 'tools/call', {'name': name, 'arguments': args}, key)
+        return status, body
+
+    def test_requires_key_and_lists_tools(self):
+        self.assertEqual(rpc(self.base, 'tools/list')[0], 401)
+        self.assertEqual(rpc(self.base, 'tools/list', key='wrong')[0], 401)
+        status, body = rpc(self.base, 'tools/list', key='k1')
+        self.assertEqual([t['name'] for t in body['result']['tools']], ['create_upload', 'open_poster_editor'])
+
+    def test_upload_then_editor_link(self):
+        _, body = self.tool('create_upload', {})
+        url = json.loads(body['result']['content'][0]['text'])['uploadUrl']
+        status, raw = post(url, poster_bytes())
+        self.assertEqual(status, 200)
+        upload_id = json.loads(raw)['uploadId']
+        _, body = self.tool('open_poster_editor', {'uploadId': upload_id, 'manifest': MANIFEST})
+        result = json.loads(body['result']['content'][0]['text'])
+        self.assertEqual((result['textLayers'], result['photoFrames']), (1, 1))
+        doc_id = result['documentId']
+        # the manifest's server path was dropped, not followed
+        self.assertNotIn('/etc/passwd', json.dumps(service.read_doc(doc_id))[:2000000])
+        link = result['editorUrl']
+        self.assertTrue(link.startswith(self.base+'/e/'))
+        key = link.split('k=')[1]
+        with urllib.request.urlopen(f'{self.base}/api/document?id={doc_id}&token={key}') as response:
+            self.assertEqual(json.loads(response.read())['id'], doc_id)
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(f'{self.base}/api/document?id={doc_id}&token=nope')
+        self.assertEqual(caught.exception.code, 403)
+
+    def test_rejects_paths_bad_tickets_and_private_urls(self):
+        self.assertEqual(post(self.base+'/upload/1.bad', poster_bytes())[0], 403)
+        _, body = self.tool('open_poster_editor', {'path': '/etc/hostname', 'manifest': MANIFEST})
+        self.assertIn('does not read server paths', body['error']['message'])
+        _, body = self.tool('open_poster_editor', {'imageUrl': 'http://127.0.0.1:9/x.png', 'manifest': MANIFEST})
+        self.assertIn('public host', body['error']['message'])
+        _, body = self.tool('open_poster_editor', {'uploadId': 'a'*24, 'manifest': {'recompose': 1}})
+        self.assertIn('expired', body['error']['message'])
+
+    def test_not_an_image_and_unsupported_manifest(self):
+        _, body = self.tool('create_upload', {})
+        url = json.loads(body['result']['content'][0]['text'])['uploadUrl']
+        status, raw = post(url, b'not an image')
+        self.assertEqual(status, 400)
+        upload_id = remote.store_image(poster_bytes())
+        _, body = self.tool('open_poster_editor', {'uploadId': upload_id, 'manifest': {'background': '/etc/passwd'}})
+        self.assertIn('Unsupported manifest keys', body['error']['message'])
+
+    def test_image_url(self):
+        os.environ['HOOIMGEDIT_ALLOW_PRIVATE_URLS'] = '1'
+        folder = Path(self.tmp.name)/'pub'
+        folder.mkdir()
+        (folder/'p.png').write_bytes(poster_bytes())
+        handler = lambda *a, **k: SimpleHTTPRequestHandler(*a, directory=str(folder), **k)
+        host = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+        threading.Thread(target=host.serve_forever, daemon=True).start()
+        try:
+            _, body = self.tool('open_poster_editor', {'imageUrl': f'http://127.0.0.1:{host.server_port}/p.png', 'manifest': MANIFEST})
+            self.assertEqual(json.loads(body['result']['content'][0]['text'])['textLayers'], 1)
+        finally:
+            host.shutdown()
+            host.server_close()
+
+
+if __name__ == '__main__':
+    unittest.main()

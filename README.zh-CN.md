@@ -111,6 +111,10 @@ hooimgedit layers poster.png manifest.json   # texts 里写海报上“当前”
 
 **状态：** 页面和协议消息有测试和模拟宿主覆盖，但没有在真实的 Claude 或 ChatGPT 客户端里验证。沙箱页面的下载被拦截，所以导出会弹出图片，长按/右键保存。任意新海报的图层，仍然需要 AI 先写一次清单，页面本身不做 OCR。实测成本见[菜单海报案例](docs/case-study-menu.md)。
 
+## 在线服务
+
+`hooimgedit serve-remote` 是在线模式：HTTP 方式的 MCP、一次性上传地址、可分享的编辑器链接、API 密钥。AI 先调用 `create_upload`，把图送到该地址，再用上传 ID 和清单调用 `open_poster_editor`；所有像素处理都在服务里完成，返回一个链接。部署、安全规则和尚未完成的部分（账号、OAuth、配额、清理）见 [docs/hosted.md](docs/hosted.md)。
+
 ## 安装和编辑器
 
 需要 Python 3.10+。macOS 需要 Xcode Command Line Tools；Linux 需要安装
