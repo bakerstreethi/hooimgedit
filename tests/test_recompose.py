@@ -95,6 +95,25 @@ class Recompose(unittest.TestCase):
         mask = recompose.extract_subjects(poster(), [{**subject, 'mode': 'auto'}], np.ones((300, 240), np.float32)*0.9)
         self.assertEqual(mask[160, 120], 0)
 
+    def test_photo_swap_keeps_the_paper_edge(self):
+        img = np.full((260, 260, 3), (205, 225, 235), np.uint8)             # cream paper (BGR)
+        img[70:190, 70:190] = (160, 60, 20)                                   # old photo, blue
+        cv2.imwrite(str(self.dir/'p2.png'), img)
+        cv2.imwrite(str(self.dir/'new.png'), np.full((100, 100, 3), (30, 180, 30), np.uint8))
+        report = service.recompose_poster(self.dir/'p2.png', {'paper': [10, 10], 'photos': [
+            {'polygon': [[55, 55], [205, 55], [205, 205], [55, 205]], 'image': str(self.dir/'new.png')}]}, str(self.dir/'o2.png'))
+        out = cv2.imread(report['output'])
+        self.assertLess(np.abs(out[130, 130].astype(int)-np.array([30, 180, 30])).max(), 12)       # new photo inside
+        self.assertLess(np.abs(out[60, 60].astype(int)-np.array([205, 225, 235])).max(), 12)       # paper inside the loose outline kept
+
+    def test_text_options_left_align_rotate_and_no_stroke(self):
+        report = self.run_it({'font': {'family': 'Noto Serif CJK SC', 'weight': 700}, 'textDefaults': {'stroke': 'none', 'fill': '#101010'},
+                              'texts': [{'box': [30, 20, 200, 100], 'text': '你好', 'align': 'left', 'rotate': 6}]})
+        out = cv2.imread(report['output'])
+        self.assertEqual(report['texts'][0]['strokeWidth'], 0)
+        dark = (out[20:100, 30:200].max(axis=2) < 60)
+        self.assertGreater(dark.sum(), 50)                                  # the new dark lettering is there
+
     def test_manifest_errors_are_plain(self):
         with self.assertRaises(ValueError):
             self.run_it({})

@@ -394,6 +394,10 @@ TOOLS = [
       'subjects':{'type':'array','description':'Things to keep: {"box":[x0,y0,x1,y1],"mode":"auto"|"rect"|"color","exclude":[[x0,y0,x1,y1]]}. One box per object or group; "color" for thin green things (tree branches), "rect" for other things a saliency model misses; exclude lists leftovers of the old background.','items':{'type':'object'}},
       'texts':{'type':'array','description':'Lettering to replace: {"box":[x0,y0,x1,y1] tight around the OLD text,"text":"new text, use \\n for lines","place":[x0,y0,x1,y1] optional, where to draw the new text,"styleBox":[x0,y0,x1,y1] optional, one clean line of the old lettering to copy fill/stroke from}.','items':{'type':'object'}},
       'background':{'type':['string','object'],'description':'Optional local image path that replaces everything except subjects, or {"path":..,"focus":[0..1,0..1] which part of the photo to keep in frame,"zoom":1.0}.'},
+      'photos':{'type':'array','description':'Photo areas to swap, torn edges kept: {"polygon":[[x,y],...] rough outline of the OLD photo (8-14 points, may be loose),"image":"/local/new.jpg","focus":[0..1,0..1],"zoom":1.0}. Put stickers or labels that sit on top of a photo in subjects so they stay.','items':{'type':'object'}},
+      'paper':{'type':'array','description':'[x, y] of a plain paper pixel near the photos (used to tell paper from photo along torn edges).','items':{'type':'number'}},
+      'textDefaults':{'type':'object','description':'Defaults merged into every text item, e.g. {"stroke":"none","align":"left"}.'},
+      'font':{'type':'object','description':'Default font for texts: {"family":"Noto Serif CJK SC","weight":700}; a text item may carry its own. Text items also take align ("left"|"center"), rotate (degrees), fill ("#rrggbb"), stroke ("none" or colour), strokeWidth.'},
       'decor':{'type':'array','description':'Small doodles to carry over: {"source":[x0,y0,x1,y1] area to lift them from,"mode":"keep"|"scatter","area":[..] and "count","scale","rotate" for scatter}.','items':{'type':'object'}},
       'outline':{'type':'object','description':'Redraw a sticker edge around the subjects: {"width":7,"color":"#ffffff","inner":{"color":"#d9534f","offset":4,"width":2}}. Use after swapping a person; leave out when the old edge is kept.'},
       'seed':{'type':'integer'},
@@ -452,7 +456,7 @@ def mcp():
                                          args.get('output'), bool(args.get('overwrite')), args.get('autoFit', True))
                     output['editor'] = url+'&id='+output['id']
                 elif name == 'recompose_poster':
-                    manifest = {k: args[k] for k in ('subjects','texts','background','decor','outline','seed') if args.get(k) is not None}
+                    manifest = {k: args[k] for k in ('subjects','texts','background','decor','outline','seed','photos','paper','font','textDefaults') if args.get(k) is not None}
                     output = recompose_poster(args['path'], manifest, args.get('output'), bool(args.get('overwrite')))
                 else:
                     raise ValueError('Unknown tool')

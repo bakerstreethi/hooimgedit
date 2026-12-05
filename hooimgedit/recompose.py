@@ -162,16 +162,26 @@ def soft_alpha(mask):
 
 # ---------- text: measure, erase, redraw ----------
 
-def measure_text_style(img_bgr, box):
+def measure_text_style(img_bgr, box, ring=6):
     """Measure the lettering inside a tight box: fill colour, stroke colour, stroke width, text mask."""
     h, w = img_bgr.shape[:2]
     x0, y0, x1, y1 = box
-    ring = 14
     ox0, oy0, ox1, oy1 = max(0, x0-ring), max(0, y0-ring), min(w, x1+ring), min(h, y1+ring)
     outer = img_bgr[oy0:oy1, ox0:ox1]
     around = np.ones(outer.shape[:2], bool)
     around[y0-oy0:y1-oy0, x0-ox0:x1-ox0] = False
     backdrop = np.median(outer[around], axis=0) if around.any() else np.median(outer.reshape(-1, 3), axis=0)
+    # Lettering inside a pill or tag: the ring straddles the pill's edge, so also look at what dominates the box itself.
+    inside = img_bgr[y0:y1, x0:x1].reshape(-1, 3)
+    if len(inside) > 400:
+        sample = inside[::max(1, len(inside)//4000)].astype('float32')
+        _, label, centers = cv2.kmeans(sample, 2, None, (cv2.TERM_CRITERIA_EPS+cv2.TERM_CRITERIA_MAX_ITER, 20, 0.5), 3, cv2.KMEANS_PP_CENTERS)
+        counts = np.bincount(label.ravel(), minlength=2)
+        big = centers[counts.argmax()]
+        gap = np.linalg.norm(cv2.cvtColor(np.uint8([[big]]), cv2.COLOR_BGR2LAB).astype('float32')[0, 0]
+                             - cv2.cvtColor(np.uint8([[backdrop]]), cv2.COLOR_BGR2LAB).astype('float32')[0, 0])
+        if counts.max()/counts.sum() > 0.6 and gap > 25:
+            backdrop = big
     lab = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB).astype('float32')
     back_lab = cv2.cvtColor(np.uint8([[backdrop]]), cv2.COLOR_BGR2LAB).astype('float32')[0, 0]
     distance = np.linalg.norm(lab-back_lab, axis=2)
@@ -181,7 +191,11 @@ def measure_text_style(img_bgr, box):
     if text.sum() == 0:
         raise ManifestError('No lettering found in the text box; give a tighter box around the old text')
     interior = cv2.erode(text, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
-    pixels = img_bgr[interior > 0] if (interior > 0).sum() > 50 else img_bgr[text > 0]
+    if (interior > 0).sum() > 200:
+        pixels = img_bgr[interior > 0]
+    else:   # thin lettering has no interior; anti-aliased edge pixels would wash the colour out, so take the strongest 30%
+        strongest = distance >= np.percentile(distance[text > 0], 70)
+        pixels = img_bgr[(text > 0) & strongest]
     fill = np.median(pixels, axis=0)
     fill_lab = cv2.cvtColor(np.uint8([[fill]]), cv2.COLOR_BGR2LAB).astype('float32')[0, 0]
     is_fill = (np.linalg.norm(lab-fill_lab, axis=2) < 30) & (text > 0)
@@ -205,34 +219,42 @@ def erase(img_bgr, mask):
     return cv2.inpaint(img_bgr, grown, 5, cv2.INPAINT_TELEA)
 
 
-def draw_text(canvas, box, text, style, font_file, index=0):
-    """Fit `text` (lines split on \\n) inside `box`, centred, with the measured fill and stroke."""
+def draw_text(canvas, box, text, style, font_file, index=0, align='center', rotate=0.0):
+    """Fit `text` (lines split on \\n) inside `box` with the measured fill and stroke; optional left align and rotation."""
     x0, y0, x1, y1 = box
     lines = [line for line in text.split('\n') if line.strip()]
     if not lines:
         return
     box_w, box_h = x1-x0, y1-y0
-    stroke_ratio = style['strokeWidth']/max(1.0, style.get('lineHeight') or box_h/len(lines))
-    size = int(box_h/len(lines)*0.95)
-    while size > 8:
+    line_h = box_h/len(lines)
+    stroke_ratio = style['strokeWidth']/max(1.0, style.get('lineHeight') or line_h)
+    stroke_fill = tuple(style['stroke'])
+
+    def measure(size):
         font = ImageFont.truetype(font_file, size, index=index)
         sw = int(round(size*min(stroke_ratio, 0.25)))
-        widest = max(font.getbbox(line, stroke_width=sw)[2]-font.getbbox(line, stroke_width=sw)[0] for line in lines)
+        boxes = [font.getbbox(line, stroke_width=sw) for line in lines]
+        return font, sw, boxes, max(b[2]-b[0] for b in boxes)
+    size = int(line_h*0.95)
+    while size > 8:
+        font, sw, boxes, widest = measure(size)
         if widest <= box_w:
             break
         size -= 2
-    font = ImageFont.truetype(font_file, size, index=index)
-    sw = int(round(size*min(stroke_ratio, 0.25)))
-    layer = Image.new('RGBA', canvas.size, (0, 0, 0, 0))
+    font, sw, boxes, widest = measure(size)
+    pad = sw+4
+    layer = Image.new('RGBA', (box_w+2*pad, box_h+2*pad), (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
-    line_h = box_h/len(lines)
     for i, line in enumerate(lines):
-        bbox = font.getbbox(line, stroke_width=sw)
-        cx = x0+box_w/2
-        cy = y0+line_h*(i+0.5)
-        draw.text((cx-(bbox[0]+bbox[2])/2, cy-(bbox[1]+bbox[3])/2), line, font=font, fill=tuple(style['fill']),
-                  stroke_width=sw, stroke_fill=tuple(style['stroke']))
-    canvas.alpha_composite(layer)
+        bbox = boxes[i]
+        cy = pad+line_h*(i+0.5)
+        px = pad-bbox[0] if align == 'left' else pad+box_w/2-(bbox[0]+bbox[2])/2
+        kwargs = {'stroke_width': sw, 'stroke_fill': stroke_fill} if sw > 0 else {}
+        draw.text((px, cy-(bbox[1]+bbox[3])/2), line, font=font, fill=tuple(style['fill']), **kwargs)
+    if rotate:
+        layer = layer.rotate(rotate, expand=True, resample=Image.BICUBIC)
+    cx, cy = x0+box_w/2, y0+box_h/2
+    canvas.alpha_composite(layer, (int(round(cx-layer.width/2)), int(round(cy-layer.height/2))))
 
 
 def cover(image_bgr, width, height, focus=(0.5, 0.5), zoom=1.0):
@@ -337,6 +359,53 @@ def add_outline(base_bgr, mask, width=7, color='#ffffff', inner=None):
     return out.clip(0, 255).astype('uint8')
 
 
+# ---------- photos: swap an irregular (torn-paper) photo area, keep the paper edge ----------
+
+def sample_color(img_bgr, point, radius=4):
+    x, y = [int(v) for v in point]
+    patch = img_bgr[max(0, y-radius):y+radius+1, max(0, x-radius):x+radius+1]
+    return np.median(patch.reshape(-1, 3), axis=0)
+
+
+def photo_mask(img_bgr, polygon, paper_bgr, band=14, tolerance=30):
+    """Rough polygon from the host AI -> exact photo area: the inside stays, and in a band around the outline
+    anything that looks like the paper (torn white edge included) is left alone."""
+    h, w = img_bgr.shape[:2]
+    inside = np.zeros((h, w), np.uint8)
+    cv2.fillPoly(inside, [np.array(polygon, np.int32)], 255)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2*band+1, 2*band+1))
+    core, outer = cv2.erode(inside, kernel), cv2.dilate(inside, kernel)
+    lab = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB).astype('float32')
+    paper_lab = cv2.cvtColor(np.uint8([[paper_bgr]]), cv2.COLOR_BGR2LAB).astype('float32')[0, 0]
+    paperish = np.linalg.norm(lab-paper_lab, axis=2) < tolerance
+    final = np.where((core > 0) | ((outer > 0) & (core == 0) & ~paperish), 255, 0).astype('uint8')
+    final = cv2.morphologyEx(final, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    final = cv2.morphologyEx(final, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(final)
+    if count > 1:
+        final = np.where(labels == 1+int(np.argmax(stats[1:, 4])), 255, 0).astype('uint8')
+    return final
+
+
+def replace_photo(base_bgr, item, paper_bgr):
+    h, w = base_bgr.shape[:2]
+    polygon = [[int(min(w-1, max(0, p[0]))), int(min(h-1, max(0, p[1])))] for p in item['polygon']]
+    if len(polygon) < 3:
+        raise ManifestError('A photo polygon needs at least 3 points')
+    new = cv2.imread(str(Path(item['image']).expanduser()))
+    if new is None:
+        raise ManifestError(f"Cannot read photo {item['image']}")
+    mask = photo_mask(base_bgr, polygon, paper_bgr)
+    ys, xs = np.where(mask > 0)
+    if len(xs) == 0:
+        raise ManifestError('Photo polygon covers nothing; check its points')
+    x0, y0, x1, y1 = xs.min(), ys.min(), xs.max()+1, ys.max()+1
+    fitted = np.zeros_like(base_bgr)
+    fitted[y0:y1, x0:x1] = cover(new, x1-x0, y1-y0, item.get('focus', (0.5, 0.5)), item.get('zoom', 1.0))
+    alpha = cv2.GaussianBlur(mask.astype('float32')/255, (0, 0), 0.8)[..., None]
+    return (base_bgr*(1-alpha)+fitted*alpha).astype('uint8'), float((mask > 0).mean())
+
+
 # ---------- the whole job ----------
 
 def recompose(source_path, manifest, data_dir, find_font):
@@ -349,9 +418,10 @@ def recompose(source_path, manifest, data_dir, find_font):
     subjects = manifest.get('subjects') or []
     texts = manifest.get('texts') or []
     decor = manifest.get('decor') or []
+    photos = manifest.get('photos') or []
     background = manifest.get('background')
-    if not (subjects or texts or background):
-        raise ManifestError('Give at least one of: subjects, texts, background')
+    if not (subjects or texts or background or photos):
+        raise ManifestError('Give at least one of: subjects, texts, photos, background')
     if background and not subjects:
         raise ManifestError('Replacing the background needs subjects to keep: give a box for each')
 
@@ -372,10 +442,22 @@ def recompose(source_path, manifest, data_dir, find_font):
 
     styles = []
     for item in texts:
+        item = {**(manifest.get('textDefaults') or {}), **item}
         box = clamp_box(item['box'], w, h)
         style_box = clamp_box(item['styleBox'], w, h) if item.get('styleBox') else box
         style = measure_text_style(img, style_box)
         style['eraseMask'] = style['mask'] if style_box == box else measure_text_style(img, box)['mask']
+        if item.get('fill'):
+            style['fill'] = list(parse_color(item['fill']))
+        if item.get('stroke') in (0, 'none', False):
+            style['strokeWidth'] = 0
+        elif item.get('stroke'):
+            style['stroke'] = list(parse_color(item['stroke']))
+        if item.get('strokeWidth') is not None:
+            style['strokeWidth'] = float(item['strokeWidth'])
+        font_spec = item.get('font') or manifest.get('font') or {}
+        style['font'] = (font_spec.get('family', 'Noto Sans CJK SC'), int(font_spec.get('weight', 900)))
+        style['align'], style['rotate'] = item.get('align', 'center'), float(item.get('rotate', 0))
         place = clamp_box(item['place'], w, h) if item.get('place') else box
         styles.append((place, item['text'], style))
         report['texts'].append({'box': list(box), 'styleBox': list(style_box), 'place': list(place), 'text': item['text'],
@@ -389,8 +471,17 @@ def recompose(source_path, manifest, data_dir, find_font):
         base = cover(scene, w, h, spec.get('focus', (0.5, 0.5)), spec.get('zoom', 1.0))
     else:
         base = img.copy()
-        for _, _, style in styles:
-            base = erase(base, style['eraseMask'])
+    clean = img.copy()                           # the poster without its old lettering: subjects are taken from here
+    for _, _, style in styles:
+        clean = erase(clean, style['eraseMask'])
+    if not background:
+        base = clean.copy()
+    if photos:
+        paper = sample_color(img, manifest['paper']) if manifest.get('paper') else np.array([235, 225, 205], 'float32')
+        report['photos'] = []
+        for item in photos:
+            base, covered = replace_photo(base, item, paper)
+            report['photos'].append({'image': Path(item['image']).name, 'area': round(covered, 3)})
 
     old_text = np.zeros((h, w), np.uint8)
     for _, _, style in styles:
@@ -416,18 +507,21 @@ def recompose(source_path, manifest, data_dir, find_font):
     if mask is not None:
         arr = cv2.cvtColor(np.array(canvas.convert('RGB')), cv2.COLOR_RGB2BGR)
         alpha = soft_alpha(mask)[..., None]
-        arr = (arr*(1-alpha)+img*alpha).astype('uint8')
+        arr = (arr*(1-alpha)+clean*alpha).astype('uint8')
         outline = manifest.get('outline')
         if outline:
             arr = add_outline(arr, mask, int(outline.get('width', 7)), outline.get('color', '#ffffff'), outline.get('inner'))
         canvas = Image.fromarray(cv2.cvtColor(arr, cv2.COLOR_BGR2RGB)).convert('RGBA')
 
     if styles:
-        font = find_font('Noto Sans CJK SC', 900, True)
-        if not font:
-            raise ManifestError('No CJK-capable font found; set HOOIMGEDIT_FONTS')
+        fonts = {}
         for place, text, style in styles:
-            draw_text(canvas, place, text, style, font[0], font[1])
+            if style['font'] not in fonts:
+                fonts[style['font']] = find_font(style['font'][0], style['font'][1], True)
+            font = fonts[style['font']]
+            if not font:
+                raise ManifestError('No CJK-capable font found; set HOOIMGEDIT_FONTS')
+            draw_text(canvas, place, text, style, font[0], font[1], style['align'], style['rotate'])
     out = io.BytesIO()
     canvas.convert('RGB').save(out, format='PNG')
     return out.getvalue(), {**report, 'warnings': warnings}
