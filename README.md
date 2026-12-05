@@ -81,7 +81,7 @@ git clone https://github.com/bakerstreethi/hooimgedit.git ~/.claude/skills/hooim
 git clone https://github.com/bakerstreethi/hooimgedit.git ~/.agents/skills/hooimgedit
 ```
 
-**Claude.ai (web, iPhone, Android):** Settings → Capabilities → Skills → upload [`dist/hooimgedit-skill.zip`](dist/hooimgedit-skill.zip).
+**Claude.ai, ChatGPT (web, iPhone, Android):** upload [`dist/hooimgedit-skill.zip`](dist/hooimgedit-skill.zip) in the skills settings. This is the **lean build**: pure Python, no web server, no network, no subprocess, so it is easy for a host to approve. It builds the editor page (`page`) or a PNG (`recompose`) from the positions your AI writes; the automatic text recognition (`edit`) is only in the `git clone` version. Rebuild it with `python3 scripts/build_skill.py`.
 
 **Any other assistant that can run Python:** give it this repository address and say *"Read SKILL.md in this repository and follow it."*
 
@@ -199,7 +199,7 @@ git clone https://github.com/bakerstreethi/hooimgedit.git ~/.claude/skills/hooim
 git clone https://github.com/bakerstreethi/hooimgedit.git ~/.agents/skills/hooimgedit
 ```
 
-**Claude.ai（网页、iPhone、Android）：** 设置 → 功能 → Skills → 上传 [`dist/hooimgedit-skill.zip`](dist/hooimgedit-skill.zip)。
+**Claude.ai、ChatGPT（网页、iPhone、Android）：** 在 skill 设置里上传 [`dist/hooimgedit-skill.zip`](dist/hooimgedit-skill.zip)。这是**精简版**：纯 Python，没有网页服务、不联网、不起子进程，平台更容易放行。它根据 AI 给出的位置生成编辑页（`page`）或 PNG（`recompose`）；自动文字识别（`edit`）只在 `git clone` 的完整版里。重新打包：`python3 scripts/build_skill.py`。
 
 **其他能运行 Python 的助手：** 把本仓库地址发给它，说"读取这个仓库里的 SKILL.md 并照做"。
 
