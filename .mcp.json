@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "hooimgedit": { "type": "http", "url": "https://hooimgedit.onrender.com/mcp" }
+  }
+}

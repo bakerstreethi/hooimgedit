@@ -1,0 +1,13 @@
+{
+  "name": "hooimgedit",
+  "version": "0.4.0",
+  "description": "Edit text and photos inside an existing image or poster while keeping its real pixels (QR codes, logos, faces, lettering). No image model.",
+  "author": {
+    "name": "bakerstreethi"
+  },
+  "homepage": "https://github.com/bakerstreethi/hooimgedit",
+  "repository": "https://github.com/bakerstreethi/hooimgedit",
+  "license": "AGPL-3.0-or-later",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}
