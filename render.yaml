@@ -1,0 +1,13 @@
+# One-click deploy on Render (free web service). Dashboard: New > Blueprint > pick this repo.
+# Not tested by us; check Render's current free-tier limits (it sleeps when idle and its disk is not persistent).
+services:
+  - type: web
+    name: hooimgedit
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: HOOIMGEDIT_PUBLIC_URL
+        sync: false          # set to https://<your-service>.onrender.com after the first deploy
+      - key: HOOIMGEDIT_API_KEY
+        sync: false          # leave empty for a quick connector test; set it for anything real

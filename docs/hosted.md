@@ -10,6 +10,17 @@ hooimgedit serve-remote --host 0.0.0.0 --port 8080       # put TLS in front (rev
 # or: docker build -t hooimgedit . && docker run -p 8080:8080 -v hoo-data:/data -e HOOIMGEDIT_API_KEY -e HOOIMGEDIT_PUBLIC_URL hooimgedit
 ```
 
+## Get a public test link
+
+1. Deploy: Render dashboard > New > Blueprint > pick this repo (`render.yaml` is included), or any host that runs the Dockerfile
+   (Fly.io, Railway, a VPS with `docker run`). Port 8080, health check `/healthz`.
+2. Set `HOOIMGEDIT_PUBLIC_URL` to the service's https address (links in tool results use it).
+3. Check it: open `https://<your-address>/healthz` (should show `{"ok": true}`).
+4. Add it to an assistant as a custom MCP connector with URL `https://<your-address>/mcp`. Static Bearer keys are not accepted by
+   every platform's connector form (unverified here); for a short connector test leave `HOOIMGEDIT_API_KEY` empty and delete the
+   service afterwards. OAuth is not implemented yet.
+5. Ask the assistant to make a poster editable: it should call `create_upload`, post the image, then `open_poster_editor`.
+
 ## What the assistant does
 
 1. `create_upload` returns a one-time address (15 minutes). The image goes to it as a plain HTTP POST
