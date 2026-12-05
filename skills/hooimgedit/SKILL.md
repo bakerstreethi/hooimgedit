@@ -1,6 +1,16 @@
 ---
 name: hooimgedit
-description: Edit an image the person already has while keeping its real pixels: change a title, date or price, translate text, swap a photo, replace a background, put one image onto another, place a QR code or logo exactly as given. USE THIS whenever the person sends or mentions an existing image (uploaded, or generated earlier in this chat) and wants anything in it changed, replaced, added or combined, however it is phrased; they never need to name the skill or an editor ("改一下标题", "把第二张图做成背景", "放上我的二维码", "edit this", a bare "编辑"). Image generation redraws the whole picture and corrupts QR codes, logos, faces and lettering; this changes only what was asked and returns a finished PNG plus an editor link for further tweaks. If they say open the editor / 打开编辑器 / 我自己改, or ask to "edit" with no change named, it opens a click-to-edit editor instead. Not for drawing a new image, restyling or inventing content.
+description: >-
+  Edit an image the person already has while keeping its real pixels: change a title, date or price,
+  translate text, swap a photo, replace a background, put one image onto another, place a QR code or
+  logo exactly as given. USE THIS whenever the person sends or mentions an existing image (uploaded,
+  or generated earlier in this chat) and wants anything in it changed, replaced, added or combined,
+  however it is phrased; they never need to name the skill or an editor ("改一下标题", "把第二张图做成背景",
+  "放上我的二维码", "edit this", a bare "编辑"). Image generation redraws the whole picture and corrupts QR
+  codes, logos, faces and lettering; this changes only what was asked and returns a finished PNG plus
+  an editor link for further tweaks. If they say open the editor / 打开编辑器 / 我自己改, or ask to "edit" with
+  no change named, it opens a click-to-edit editor instead. Not for drawing a new image, restyling or
+  inventing content.
 ---
 
 # HooImgEdit

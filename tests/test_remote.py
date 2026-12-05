@@ -255,3 +255,21 @@ class PastedQrTest(unittest.TestCase):
             subprocess.run([sys.executable, str(root/'hoo.py'), 'recompose', str(tmp/'poster.png'), str(tmp/'m.json'), '-o', str(tmp/'out.png')], check=True, capture_output=True)
             value, _, _ = cv2.QRCodeDetector().detectAndDecode(cv2.imread(str(tmp/'out.png')))
             self.assertEqual(value, 'https://example.com/x1')
+
+
+class SkillFrontmatterTest(unittest.TestCase):
+    """Installers (npx skills add, gh skill install) reject a SKILL.md whose front matter is not valid YAML."""
+    def test_every_skill_md_has_valid_yaml_and_matching_name(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('PyYAML not installed')
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        found = [p for p in root.rglob('SKILL.md') if not {'build', '.git', 'node_modules'} & set(p.parts)]
+        self.assertTrue(found)
+        for path in found:
+            front = path.read_text(encoding='utf-8').split('---')[1]
+            data = yaml.safe_load(front)
+            self.assertEqual(data['name'], path.parent.name, path)
+            self.assertTrue(0 < len(data['description']) <= 1024, path)

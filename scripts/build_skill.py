@@ -72,7 +72,7 @@ def main():
            + '\n\n\n' + (ROOT/'scripts'/'lite_main.py').read_text())
     (pkg/'service.py').write_text(svc)
 
-    shutil.copy(ROOT/'skill-lite'/'SKILL.md', OUT/'SKILL.md')
+    shutil.copy(ROOT/'skill-lite'/'SKILL.src.md', OUT/'SKILL.md')
     shutil.copy(ROOT/'skill-lite'/'hoo.py', OUT/'hoo.py')
     shutil.copy(ROOT/'LICENSE', OUT/'LICENSE')
     for p in OUT.rglob('__pycache__'):
