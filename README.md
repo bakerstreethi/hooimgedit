@@ -73,7 +73,7 @@ One skill, one install line per platform. Pick yours:
 
 | Where you use AI | How | Guide |
 |---|---|---|
-| ChatGPT desktop app (Codex) | `npx skills add bakerstreethi/hooimgedit` | [guide](docs/install/chatgpt-desktop-codex.md) |
+| ChatGPT desktop app, into ChatGPT | say: "Install the skill from github.com/bakerstreethi/hooimgedit into ChatGPT" (Codex: `npx skills add bakerstreethi/hooimgedit`) | [guide](docs/install/chatgpt-desktop-codex.md) |
 | ChatGPT web / mobile, Claude.ai | upload [`hooimgedit-skill.zip`](https://github.com/bakerstreethi/hooimgedit/raw/main/dist/hooimgedit-skill.zip) | [guide](docs/install/chatgpt-web-claude-ai.md) |
 | Claude Code | `/plugin marketplace add bakerstreethi/hooimgedit` | [guide](docs/install/claude-code.md) |
 | Cursor, Copilot, Gemini CLI, others | `npx skills add bakerstreethi/hooimgedit` | [guide](docs/install/other-agents.md) |
@@ -184,7 +184,7 @@ HooImgEdit 反过来做：AI **只看一遍海报**，说出文字和照片在�
 
 | 你在哪里用 AI | 怎么装 | 说明 |
 |---|---|---|
-| ChatGPT 桌面端（Codex） | `npx skills add bakerstreethi/hooimgedit` | [说明](docs/install/chatgpt-desktop-codex.md) |
+| ChatGPT 桌面端，装进 ChatGPT | 对它说：“把 github.com/bakerstreethi/hooimgedit 的 skill 安装到 ChatGPT”（只装给 Codex：`npx skills add bakerstreethi/hooimgedit`） | [说明](docs/install/chatgpt-desktop-codex.md) |
 | ChatGPT 网页/手机、Claude.ai | 上传 [`hooimgedit-skill.zip`](https://github.com/bakerstreethi/hooimgedit/raw/main/dist/hooimgedit-skill.zip) | [说明](docs/install/chatgpt-web-claude-ai.md) |
 | Claude Code | `/plugin marketplace add bakerstreethi/hooimgedit` | [说明](docs/install/claude-code.md) |
 | Cursor、Copilot、Gemini CLI 等 | `npx skills add bakerstreethi/hooimgedit` | [说明](docs/install/other-agents.md) |
