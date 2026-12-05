@@ -116,6 +116,37 @@ text or split a line (the missed part stays in the pixels), complex or photo
 backgrounds can leave faint ghosts after text removal, and the matched font is a
 look-alike, not the font the image was made with.
 
+## Editable layers: from a picture to a click-to-edit editor
+
+Use this when the person wants to type into the text and drop pictures onto photo areas
+themselves. **You only look and give positions; the tool does every pixel and model step**
+(cut-out, measuring colour and size, erasing old lettering, building layers). Never hand the
+person a layer file; they give you a picture and get an editor.
+
+1. Get the image size (`python3 -c "from PIL import Image;print(Image.open('IMG').size)"`), then look at
+   the picture once. Coordinates are pixels of the original image, `[x0, y0, x1, y1]`.
+2. Write a manifest (a JSON file next to the image):
+   - `texts`: `[{"box": [...], "text": "wording as it is now", "align": "left|center"}]`, one tight box per
+     line. Read the wording yourself: the tool's OCR (used only when `text` is omitted) mis-reads stylised
+     lettering about half the time. Optional: `fill`, `rotate`, `font` `{"family": "...", "weight": 700}`,
+     `textDefaults`.
+   - `photos`: `[{"polygon": [[x, y], ...]}]`, rough outline of each photo area (add `"band": 0` for a
+     shape that should be used exactly, such as a circle). End a polygon above any ribbon or label that
+     overlaps it.
+   - `subjects`: boxes of stickers, tags or labels that lie on a photo and must stay on top (`"mode":
+     "paper"` for a paper tag, with top-level `"paper": [x, y]` pointing at plain paper).
+3. Call MCP tool `open_poster_editor` with `path` and `manifest`; without MCP run
+   `hooimgedit layers IMG manifest.json` (opens the local editor) or `hooimgedit html DOC_ID -o page.html`
+   to get one self-contained page. Hosts that cannot show pages get a text summary only.
+4. Tell the person what is editable (how many text lines and photo areas) and what you left out.
+
+### Hosted service (MCP over HTTP)
+
+If the connected server offers `create_upload` and `open_poster_editor(uploadId | imageUrl, manifest)`, it is the hosted
+service (docs/hosted.md): call `create_upload`, send the image bytes to `uploadUrl` with an HTTP POST (or give the
+address to the person to upload in a browser), write the manifest as above (no `path`, no photo `image` paths), call
+`open_poster_editor`, and give the person the returned `editorUrl`. Do not paste image data into tool arguments.
+
 ## Editor mode: when the user wants to adjust by hand
 
 Offer it when the user wants to move things, pick a photo by eye, or fine-tune

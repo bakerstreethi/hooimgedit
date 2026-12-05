@@ -561,6 +561,21 @@ def _hex(rgb):
     return '#%02x%02x%02x' % tuple(int(max(0, min(255, round(v)))) for v in rgb)
 
 
+def ocr_box(img_bgr, box):
+    """Read the wording inside one box with the local OCR, so the AI only has to give the box."""
+    import re
+    try:
+        import pytesseract
+        x0, y0, x1, y1 = box
+        crop = cv2.copyMakeBorder(img_bgr[y0:y1, x0:x1], 8, 8, 8, 8, cv2.BORDER_REPLICATE)
+        crop = cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+        text = pytesseract.image_to_string(crop, lang='chi_sim+eng', config='--psm 7').strip()
+    except Exception:
+        return ''
+    cjk = r'[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]'
+    return re.sub(rf'(?<={cjk}) +(?={cjk})', '', text)
+
+
 def build_layers(source_path, manifest, data_dir, find_font):
     """Turn a manifest into an editable layer document instead of a finished PNG.
 
@@ -587,6 +602,8 @@ def build_layers(source_path, manifest, data_dir, find_font):
         family, weight = spec.get('family', 'Noto Sans CJK SC'), int(spec.get('weight', 700))
         font_file = find_font(family, weight, True)
         x0, y0, x1, y1 = box
+        if not item.get('text'):
+            item = {**item, 'text': ocr_box(img, box) or '…'}
         lines = item['text'].split('\n')
         size = int((y1-y0)/len(lines)*0.95)
         while font_file and size > 8:
@@ -608,7 +625,7 @@ def build_layers(source_path, manifest, data_dir, find_font):
         layers[-1]['originalColor'] = layers[-1]['color']
     for index, item in enumerate(manifest.get('photos') or []):
         polygon = [[int(min(w-1, max(0, p[0]))), int(min(h-1, max(0, p[1])))] for p in item['polygon']]
-        mask = cv2.bitwise_and(photo_mask(img, polygon, paper), cv2.bitwise_not(keep))
+        mask = cv2.bitwise_and(photo_mask(img, polygon, paper, band=int(item.get('band', 14))), cv2.bitwise_not(keep))
         ys, xs = np.where(mask > 0)
         if len(xs) == 0:
             raise ManifestError('Photo polygon covers nothing; check its points')

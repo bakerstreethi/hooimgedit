@@ -542,6 +542,10 @@ def build_parser():
     html_cmd=commands.add_parser('html',help='write one self-contained HTML editor file for a layer document (for AI-chat artifacts)')
     html_cmd.add_argument('id',help='document ID from `layers`')
     html_cmd.add_argument('-o','--output',required=True)
+    remote_cmd=commands.add_parser('serve-remote',help='run the hosted service: MCP over HTTP, upload addresses, shareable editor links')
+    remote_cmd.add_argument('--host',default='0.0.0.0')
+    remote_cmd.add_argument('--port',type=int,default=8080)
+    remote_cmd.add_argument('--public-url',help='public base URL used in links (or HOOIMGEDIT_PUBLIC_URL)')
     recompose_cmd=commands.add_parser('recompose',help='cut out subjects, restyle text and/or swap the background from a manifest')
     recompose_cmd.add_argument('image')
     recompose_cmd.add_argument('manifest',help='JSON file or inline JSON: {"subjects":[{"box":[..]}],"texts":[{"box":[..],"text":".."}],"background":"scene.jpg"}')
@@ -591,6 +595,15 @@ def main(argv=None):
             target=Path(args.output).expanduser().resolve()
             target.write_text(standalone_html(read_doc(args.id)),encoding='utf-8')
             return cli_json({'output':str(target),'bytes':target.stat().st_size})
+        if command=='serve-remote':
+            from .remote import serve_remote
+            hosted=serve_remote(args.host,args.port,args.public_url)
+            print('hooimgedit hosted service on http://%s:%s (%s)'%(args.host,args.port,'API key set' if os.environ.get('HOOIMGEDIT_API_KEY') else 'WARNING: HOOIMGEDIT_API_KEY not set, anyone who can reach this may call /mcp'),flush=True)
+            try:
+                hosted.serve_forever()
+            except KeyboardInterrupt:
+                hosted.server_close()
+            return 0
         if command=='render':
             return cli_json(export_document(read_doc(args.id),args.output,True))
     except (ValueError,OSError,KeyError,json.JSONDecodeError) as error:
