@@ -77,7 +77,7 @@ class Recompose(unittest.TestCase):
         cv2.line(img, (200, 30), (225, 55), (255, 255, 255), 3, cv2.LINE_AA)
         cv2.imwrite(str(self.dir/'p.png'), img)
         report = self.run_it({'subjects': [{'box': [60, 150, 180, 270], 'mode': 'rect'}], 'background': str(self.dir/'scene.png'),
-                              'decor': [{'source': [190, 20, 235, 65], 'mode': 'scatter', 'area': [10, 100, 230, 170], 'count': 3}], 'seed': 3})
+                              'decor': [{'source': [190, 20, 235, 65], 'mode': 'scatter', 'area': [10, 70, 230, 140], 'count': 3, 'scale': [0.6, 0.9]}], 'seed': 3})
         self.assertEqual(report['decor'][0]['placed'], 3)
 
     def test_outline_follows_the_mask_shape(self):
