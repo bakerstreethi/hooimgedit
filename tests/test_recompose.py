@@ -146,3 +146,26 @@ class Recompose(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LayersTest(unittest.TestCase):
+    def test_layers_document_has_text_layers_and_photo_frames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            old = service.DATA
+            service.DATA = tmp
+            try:
+                poster = np.full((400, 300, 3), (205, 225, 240), np.uint8)
+                poster[40:200, 20:280] = (60, 90, 40)
+                cv2.putText(poster, 'OLD', (40, 330), cv2.FONT_HERSHEY_SIMPLEX, 1.4, (30, 40, 90), 3)
+                cv2.imwrite(str(tmp/'p.png'), poster)
+                manifest = {'paper': [10, 380], 'texts': [{'box': [30, 290, 200, 345], 'text': 'OLD', 'align': 'left'}],
+                            'photos': [{'polygon': [[20, 40], [280, 40], [280, 200], [20, 200]]}]}
+                doc = service.layers_poster(tmp/'p.png', manifest)
+                self.assertEqual(len(doc['layers']), 1)
+                self.assertFalse(doc['layers'][0]['changed'])
+                self.assertTrue(doc['layers'][0]['patch'].startswith('data:image/png'))
+                self.assertTrue(doc['imageFrames'][0]['alphaMask'].startswith('data:image/png'))
+                self.assertEqual(service.read_doc(doc['id'])['id'], doc['id'])
+            finally:
+                service.DATA = old

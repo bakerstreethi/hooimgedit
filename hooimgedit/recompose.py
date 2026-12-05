@@ -7,6 +7,7 @@ this module turns that into pixels with no further model calls:
   texts     -> old lettering measured (fill, stroke, width) and erased, new lettering drawn in that style
   background-> optional replacement image, cover-fitted behind the subjects
 """
+import base64
 import hashlib
 import io
 import urllib.request
@@ -547,3 +548,84 @@ def recompose(source_path, manifest, data_dir, find_font):
     out = io.BytesIO()
     canvas.convert('RGB').save(out, format='PNG')
     return out.getvalue(), {**report, 'warnings': warnings}
+
+
+# ---------- the same manifest, but as layers for the browser editor ----------
+
+def _data_url(bgr_or_rgba):
+    ok, buf = cv2.imencode('.png', bgr_or_rgba)
+    return 'data:image/png;base64,' + base64.b64encode(buf.tobytes()).decode()
+
+
+def _hex(rgb):
+    return '#%02x%02x%02x' % tuple(int(max(0, min(255, round(v)))) for v in rgb)
+
+
+def build_layers(source_path, manifest, data_dir, find_font):
+    """Turn a manifest into an editable layer document instead of a finished PNG.
+
+    texts  -> text layers you can retype in the browser (wording in the manifest is the CURRENT wording)
+    photos -> photo frames you can drop a new picture on; stickers, tags and torn edges stay on top because
+              `subjects` are cut out of each frame's mask
+    No model call happens here or while editing."""
+    img = cv2.imread(str(source_path))
+    if img is None:
+        raise ManifestError('Cannot read the poster image')
+    h, w = img.shape[:2]
+    paper = sample_color(img, manifest['paper']) if manifest.get('paper') else np.array([235, 225, 205], 'float32')
+    subjects = manifest.get('subjects') or []
+    keep = np.zeros((h, w), np.uint8)
+    if subjects:
+        keep = extract_subjects(img, subjects, None, paper=sample_color(img, manifest['paper']) if manifest.get('paper') else None)
+    layers, frames = [], []
+    for index, item in enumerate(manifest.get('texts') or []):
+        item = {**(manifest.get('textDefaults') or {}), **item}
+        box = clamp_box(item['box'], w, h)
+        style = measure_text_style(img, clamp_box(item['styleBox'], w, h) if item.get('styleBox') else box)
+        fill = list(parse_color(item['fill'])) if item.get('fill') else style['fill']
+        spec = item.get('font') or manifest.get('font') or {}
+        family, weight = spec.get('family', 'Noto Sans CJK SC'), int(spec.get('weight', 700))
+        font_file = find_font(family, weight, True)
+        x0, y0, x1, y1 = box
+        lines = item['text'].split('\n')
+        size = int((y1-y0)/len(lines)*0.95)
+        while font_file and size > 8:
+            f = ImageFont.truetype(font_file[0], size, index=font_file[1])
+            if max(f.getbbox(t)[2]-f.getbbox(t)[0] for t in lines) <= (x1-x0)*0.93:
+                break
+            size -= 2
+        eraser = style['mask']
+        clean = erase(img, eraser)
+        pad = 6
+        px0, py0, px1, py1 = max(0, x0-pad), max(0, y0-pad), min(w, x1+pad), min(h, y1+pad)
+        layers.append({
+            'id': f't{index}', 'type': 'text', 'x': x0, 'y': y0, 'w': x1-x0, 'h': y1-y0,
+            'px': px0, 'py': py0, 'pw': px1-px0, 'ph': py1-py0, 'text': item['text'], 'fs': size, 'font': family,
+            'weight': weight, 'color': _hex(fill[::-1]) if item.get('fill') is None and False else _hex(fill),
+            'align': item.get('align', 'center'), 'lineHeight': 1.2, 'letterSpacing': 0, 'rotation': -float(item.get('rotate', 0)),
+            'changed': False, 'editable': True, 'patch': _data_url(clean[py0:py1, px0:px1]), 'patchStatus': 'unverified',
+            'origin': 'host-model-manifest', 'patchMethod': 'measured-backdrop-inpaint'})
+        layers[-1]['originalColor'] = layers[-1]['color']
+    for index, item in enumerate(manifest.get('photos') or []):
+        polygon = [[int(min(w-1, max(0, p[0]))), int(min(h-1, max(0, p[1])))] for p in item['polygon']]
+        mask = cv2.bitwise_and(photo_mask(img, polygon, paper), cv2.bitwise_not(keep))
+        ys, xs = np.where(mask > 0)
+        if len(xs) == 0:
+            raise ManifestError('Photo polygon covers nothing; check its points')
+        x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max())+1, int(ys.max())+1
+        alpha = cv2.GaussianBlur(mask[y0:y1, x0:x1], (0, 0), 0.8)
+        rgba = np.dstack([np.full_like(alpha, 255)]*3 + [alpha])
+        frame = {'id': f'image-{index}', 'x': x0, 'y': y0, 'w': x1-x0, 'h': y1-y0, 'px': x0, 'py': y0, 'pw': x1-x0, 'ph': y1-y0,
+                 'source': _data_url(img[y0:y1, x0:x1]), 'alphaMask': _data_url(rgba), 'changed': False,
+                 'mask': 'polygon', 'origin': 'host-model-manifest', 'rotation': 0}
+        if item.get('image'):          # optional: arrive with the new picture already in
+            new = cv2.imread(str(Path(item['image']).expanduser()))
+            if new is None:
+                raise ManifestError(f"Cannot read photo {item['image']}")
+            frame.update(source=_data_url(cover(new, x1-x0, y1-y0, item.get('focus', (0.5, 0.5)), item.get('zoom', 1.0))), changed=True)
+        frames.append(frame)
+    if not (layers or frames):
+        raise ManifestError('Give texts and/or photos')
+    return {'schemaVersion': '0.5', 'width': w, 'height': h, 'source': _data_url(img), 'status': 'needs_review',
+            'warnings': ['Layers came from a host-model manifest; review before publishing.'], 'layers': layers,
+            'imageFrames': frames, 'originalPalette': list(dict.fromkeys(l['color'] for l in layers))}

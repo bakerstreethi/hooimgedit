@@ -278,6 +278,22 @@ def edit_poster(path=None, doc_id=None, edits=(), images=(), output=None, overwr
             'changed': report['changed'], 'warnings': report['warnings']+exported['warnings']}
 
 
+def layers_poster(path, manifest):
+    """Same manifest as recompose_poster, but written as an editable layer document for the browser editor."""
+    from .recompose import build_layers
+    from .render import find_font
+    source = Path(path).expanduser().resolve()
+    if not source.is_file() or source.stat().st_size > 12000000:
+        raise ValueError('Poster must be an existing image under 12 MB')
+    document = build_layers(source, manifest, DATA, find_font)
+    identifier = hashlib.sha256((document['source']+json.dumps(manifest, sort_keys=True)).encode()).hexdigest()[:24]
+    for layer in document['layers']:
+        layer['originalColor'] = layer['color']
+    document.update(id=identifier, revision=1, updatedAt=time.time())
+    write_json(doc_path(identifier), document)
+    return document
+
+
 def recompose_poster(path, manifest, output=None, overwrite=False):
     """Subjects/texts/background from a manifest: cut out subjects, restyle text, optionally swap the background."""
     from .recompose import recompose
@@ -495,6 +511,11 @@ def build_parser():
     edit_cmd.add_argument('-i','--image-frame',nargs=2,action='append',metavar=('FRAME','PHOTO'),default=[],help='swap a detected photo frame, e.g. -i image-0 new.jpg')
     edit_cmd.add_argument('-o','--output',help='output .png (default: <image>-edited.png)')
     edit_cmd.add_argument('--no-fit',action='store_true',help='do not shrink text that is longer than the original')
+    layers_cmd=commands.add_parser('layers',help='turn a recompose manifest into editable layers and open them in the browser editor')
+    layers_cmd.add_argument('image')
+    layers_cmd.add_argument('manifest',help='JSON file or inline JSON (texts hold the CURRENT wording; photos may carry "image" to pre-fill)')
+    layers_cmd.add_argument('--port',type=int,default=0)
+    layers_cmd.add_argument('--no-open',action='store_true')
     recompose_cmd=commands.add_parser('recompose',help='cut out subjects, restyle text and/or swap the background from a manifest')
     recompose_cmd.add_argument('image')
     recompose_cmd.add_argument('manifest',help='JSON file or inline JSON: {"subjects":[{"box":[..]}],"texts":[{"box":[..],"text":".."}],"background":"scene.jpg"}')
@@ -535,6 +556,10 @@ def main(argv=None):
             manifest=json.loads(text if text.lstrip().startswith('{') else Path(text).expanduser().read_text())
             source=Path(args.image).expanduser().resolve()
             return cli_json(recompose_poster(args.image,manifest,args.output or str(source.with_name(source.stem+'-recomposed.png')),True))
+        if command=='layers':
+            text=args.manifest
+            manifest=json.loads(text if text.lstrip().startswith('{') else Path(text).expanduser().read_text())
+            args.doc=layers_poster(args.image,manifest)['id']
         if command=='render':
             return cli_json(export_document(read_doc(args.id),args.output,True))
     except (ValueError,OSError,KeyError,json.JSONDecodeError) as error:
@@ -547,6 +572,8 @@ def main(argv=None):
         read_doc(args.doc)
         url+='&id='+args.doc
     print(url,flush=True)
+    if command=='layers' and not args.no_open:
+        __import__('webbrowser').open(url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
