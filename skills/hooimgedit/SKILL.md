@@ -149,8 +149,10 @@ service (docs/hosted.md). Default flow, which needs no network access from your 
    picture as you saw it and pass it as `imageSize: [width, height]`; the service rescales to the real file.
 2. Call `open_poster_editor` with just the manifest and `imageSize`. Give the person the returned `editorUrl` and say:
    "open it and pick the same poster file once". The layers are built when they pick it.
-3. Only if a shell can reach the service (try once, never work around a refusal) may you call `create_upload`, POST the
-   bytes, and pass `uploadId` to get finished layers immediately.
+3. Hand over the picture when you can, in this order: pass `image` if the tool accepts an attached file (ChatGPT), pass
+   `imageUrl` if the picture has a public https address, or, with a shell that has network access, run the
+   `curl --data-binary @poster "<directUploadUrl>"` command from the reply (one try; never work around a refusal).
+   Any of these gives finished layers at once. With none of them the person picks the file in the editor.
 
 Do not paste image data into tool arguments. In the editor, tapping a photo area opens the picture chooser; "Replace
 background" swaps the whole backdrop.

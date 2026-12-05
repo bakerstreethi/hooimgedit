@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-label="How HooImgEdit works">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto"><path d="M0 0L10 5L0 10z" fill="#7950d1"/></marker></defs>
+<style>text{font-family:Inter,-apple-system,Segoe UI,sans-serif}.t{font-size:25px;font-weight:700;fill:#172135}.s{font-size:18px;fill:#4a5568}.n{font-size:20px;font-weight:700;fill:#fff}</style>
+<rect width="1200" height="360" rx="24" fill="#f6f4fd"/>
+<g><rect x="40" y="60" width="330" height="230" rx="20" fill="#fff" stroke="#cbb8f3" stroke-width="2"/><circle cx="76" cy="96" r="18" fill="#7950d1"/><text x="76" y="103" class="n" text-anchor="middle">1</text>
+<text x="104" y="104" class="t">Your AI looks once</text><text x="64" y="146" class="s">Writes rough coordinates:</text><text x="64" y="174" class="s">where the text is, where the</text><text x="64" y="202" class="s">photos are. A few hundred</text><text x="64" y="230" class="s">tokens, no image pasted.</text><text x="64" y="270" class="s" font-weight="700" fill="#7950d1">uses an AI model</text></g>
+<path d="M376 175H436" stroke="#7950d1" stroke-width="4" marker-end="url(#a)"/>
+<g><rect x="440" y="60" width="330" height="230" rx="20" fill="#fff" stroke="#cbb8f3" stroke-width="2"/><circle cx="476" cy="96" r="18" fill="#7950d1"/><text x="476" y="103" class="n" text-anchor="middle">2</text>
+<text x="504" y="104" class="t">Server builds layers</text><text x="464" y="146" class="s">Reads the text style, erases the</text><text x="464" y="174" class="s">old words, cuts out the photos.</text><text x="464" y="202" class="s">Plain code (OpenCV, OCR),</text><text x="464" y="230" class="s">no model call, no GPU.</text><text x="464" y="270" class="s" font-weight="700" fill="#7950d1">your own server</text></g>
+<path d="M776 175H836" stroke="#7950d1" stroke-width="4" marker-end="url(#a)"/>
+<g><rect x="840" y="60" width="330" height="230" rx="20" fill="#fff" stroke="#cbb8f3" stroke-width="2"/><circle cx="876" cy="96" r="18" fill="#7950d1"/><text x="876" y="103" class="n" text-anchor="middle">3</text>
+<text x="904" y="104" class="t">You edit it</text><text x="864" y="146" class="s">Tap text and type. Tap a photo</text><text x="864" y="174" class="s">area to swap the picture, or</text><text x="864" y="202" class="s">replace the background. Works</text><text x="864" y="230" class="s">on phones. Export a PNG.</text><text x="864" y="270" class="s" font-weight="700" fill="#7950d1">no AI tokens</text></g>
+<text x="600" y="334" class="s" text-anchor="middle">Changing a headline never re-generates the picture.</text>
+</svg>

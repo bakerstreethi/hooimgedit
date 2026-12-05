@@ -1,6 +1,7 @@
 """Hosted mode: one web service that AI platforms and people can both reach.
 
   POST /mcp                 MCP over Streamable HTTP (JSON responses): tools create_upload, open_poster_editor
+                            (with HOOIMGEDIT_API_KEY set, also reachable as /mcp/<key> or /mcp?key=<key> for connector forms without a header field)
   POST /api/pending?id&token  the person picks the poster in the editor (link made by open_poster_editor without a picture)
   POST /upload/<ticket>     raw image bytes -> {"uploadId"}   (ticket comes from create_upload; 15 minutes)
   GET  /upload/<ticket>     a small page where a person can pick the picture in a browser
@@ -35,6 +36,16 @@ from . import service
 MAX_BYTES = int(float(os.environ.get('HOOIMGEDIT_MAX_UPLOAD_MB', '12'))*1024*1024)
 MANIFEST_KEYS = {'texts', 'photos', 'subjects', 'paper', 'font', 'textDefaults'}
 PROTOCOL = '2025-11-25'
+GUIDE = (
+    'HooImgEdit turns a finished poster picture into a click-to-edit editor. To use it: look at the poster ONCE and call '
+    'open_poster_editor with a manifest of rough coordinates (pixels of the picture you saw; also pass imageSize [w,h]): '
+    'texts [{box:[x0,y0,x1,y1], text: the wording exactly as printed now}], photos [{polygon:[[x,y],...]}] for photo areas, '
+    'subjects [{box}] for stickers/labels lying on a photo, paper [x,y] = ONE pixel on plain paper. Be rough; the service does all '
+    'measuring, erasing and cut-out. Hand the picture over in this order of preference: (1) if the tool accepts a file (image), pass the '
+    'attached picture; (2) pass imageUrl if the picture has a public https address; (3) otherwise call with just the manifest, then '
+    'if you have a shell with network access run the curl command from directUploadUrl in the reply (ignore failures); '
+    '(4) always give the person editorUrl: if the layers are not built yet they pick the same poster file there once. '
+    'Never paste image data into tool arguments. Do not claim the poster is editable until the person has opened the link.')
 EDITOR_URI = 'ui://hooimgedit/editor'
 APP_MIME = 'text/html;profile=mcp-app'
 
@@ -46,7 +57,7 @@ APP_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="wi
 <div id=w>Preparing the editor…</div>
 <script>
 const send=m=>parent.postMessage({jsonrpc:'2.0',...m},'*');let shown=false;
-function show(url){if(shown||!/^https:\/\/|^http:\/\/127\.0\.0\.1|^http:\/\/localhost/.test(url))return;shown=true;
+function show(url){if(shown||!/^https:[/][/]|^http:[/][/]127[.]0[.]0[.]1|^http:[/][/]localhost/.test(url))return;shown=true;
   document.body.innerHTML='<div id=bar><button id=o>Open in browser ↗</button></div><iframe allow="clipboard-write" src="'+url.replace(/"/g,'')+'"></iframe>';
   o.onclick=()=>send({id:Date.now(),method:'ui/open-link',params:{url}});
   const f=document.querySelector('iframe');f.style.height='calc(100% - 41px)';}
@@ -65,9 +76,10 @@ TOOLS = [
                     'file in a browser. The reply holds an uploadId; pass it to open_poster_editor. The image never has to pass through the model.',
      'inputSchema': {'type': 'object', 'properties': {}, 'required': []}},
     {'name': 'open_poster_editor',
-     'description': 'PREFERRED FLOW, no upload needed: look at the poster once, then call this with just the manifest (and imageSize [width,height] of the picture as you saw it). '
-                    'The reply holds an editorUrl; give it to the person. They open it, pick the same poster file there (one tap), and the service builds the editable layers. '
-                    'Only if you can reach the service from a shell, you may instead pass uploadId (from create_upload) or an https imageUrl to get finished layers immediately. '
+     'description': 'Look at the poster once, then call this with a manifest (and imageSize [width,height] of the picture as you saw it). '
+                    'Give the picture too if you can: `image` (attached file, ChatGPT), an https `imageUrl`, or an `uploadId` from create_upload; the layers are then built at once. '
+                    'With no picture the reply still holds an editorUrl (the person picks the same poster file there, one tap) and a directUploadUrl '
+                    '(if you have a shell with network access, `curl --data-binary @poster.png URL` builds the layers immediately; ignore failures). '
                     'Manifest: '
                     'texts [{box:[x0,y0,x1,y1], text: wording as it is now, align?, rotate?, fill?, font?}], photos [{polygon:[[x,y],..], band?}] for photo areas, '
                     'subjects [{box, mode?}] for stickers/tags/labels that lie on a photo and must stay, paper [x,y] (ONE pixel on plain paper, not a colour or box), font, textDefaults. '
@@ -75,6 +87,10 @@ TOOLS = [
                     'and returns an editorUrl: give it to the person; they click text to retype it and drop pictures on the photo areas.',
      'inputSchema': {'type': 'object', 'properties': {
          'uploadId': {'type': 'string'}, 'imageUrl': {'type': 'string', 'description': 'https URL of the image (alternative to uploadId)'},
+         'image': {'type': 'object', 'description': 'The attached poster picture, when the host passes files to tools (ChatGPT)',
+                   'properties': {'download_url': {'type': 'string'}, 'file_id': {'type': 'string'},
+                                  'mime_type': {'type': 'string'}, 'file_name': {'type': 'string'}},
+                   'required': ['download_url', 'file_id'], 'additionalProperties': False},
          'imageSize': {'type': 'array', 'items': {'type': 'number'}, 'description': '[width, height] of the picture the manifest coordinates refer to; the service rescales if the file picked later has another size'},
          'manifest': {'type': 'object'}}, 'required': ['manifest']}},
 ]
@@ -151,14 +167,14 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def fetch_image(url):
+def fetch_image(url, allow_redirects=False):
     """Download an image from a URL the caller gave; refuses non-http(s), private addresses and redirects."""
     parts = urlsplit(url)
     if parts.scheme not in ('http', 'https') or not parts.hostname:
         raise ValueError('imageUrl must be an http(s) URL')
     if not _public_host(parts.hostname):
         raise ValueError('imageUrl must point to a public host')
-    opener = urllib.request.build_opener(_NoRedirect)
+    opener = urllib.request.build_opener() if allow_redirects else urllib.request.build_opener(_NoRedirect)
     try:
         with opener.open(urllib.request.Request(url, headers={'User-Agent': 'hooimgedit'}), timeout=15) as response:
             raw = response.read(MAX_BYTES+1)
@@ -266,14 +282,21 @@ def call_tool(name, args, base):
         manifest = clean_manifest(args.get('manifest'))
         size = args.get('imageSize')
         upload_id = args.get('uploadId')
+        file_ref = args.get('image')
+        if upload_id is None and isinstance(file_ref, dict) and isinstance(file_ref.get('download_url'), str):
+            upload_id = fetch_image(file_ref['download_url'], allow_redirects=True)   # host-provided file URL (ChatGPT)
         if upload_id is None and args.get('imageUrl'):
             upload_id = fetch_image(args['imageUrl'])
         if upload_id is None:                      # no picture yet: the person picks it in the editor
             pending_id = secrets.token_hex(12)
             service.DATA.mkdir(parents=True, exist_ok=True)
             pending_path(pending_id).write_text(json.dumps({'manifest': manifest, 'imageSize': size}))
-            return {'editorUrl': f"{base}/e/{pending_id}?k={doc_key(pending_id)}", 'state': 'waiting for the poster file',
-                    'next': 'Give editorUrl to the person. They open it and pick the same poster file once; the editable layers are built then.'}
+            key = doc_key(pending_id)
+            return {'editorUrl': f"{base}/e/{pending_id}?k={key}", 'state': 'waiting for the poster file',
+                    'directUploadUrl': f"{base}/api/pending?id={pending_id}&token={key}",
+                    'next': 'Give editorUrl to the person. If you can run shell commands with network access, first run '
+                            '`curl --data-binary @POSTER_FILE "directUploadUrl"` so the layers are ready when they open it (a failure is fine). '
+                            'Otherwise they open editorUrl and pick the same poster file once.'}
         if not isinstance(upload_id, str) or not upload_id.isalnum() or len(upload_id) != 24:
             raise ValueError('uploadId is not valid')
         document = build_document(upload_id, manifest, size)
@@ -310,11 +333,13 @@ def make_handler(base_url):
             self.end_headers()
             self.wfile.write(data)
 
-        def bearer_ok(self):
+        def bearer_ok(self, url_key=''):
             if not api_key:
                 return True
             supplied = self.headers.get('Authorization', '')
-            return supplied.startswith('Bearer ') and hmac.compare_digest(supplied[7:], api_key)
+            if supplied.startswith('Bearer ') and hmac.compare_digest(supplied[7:], api_key):
+                return True
+            return bool(url_key) and hmac.compare_digest(url_key, api_key)   # many connector forms only take a URL
 
         def key_ok(self, doc_id, token):
             try:
@@ -341,6 +366,10 @@ def make_handler(base_url):
                     key = query.get('k', [''])[0]
                     if not self.key_ok(doc_id, key):
                         return self.send(403, {'error': 'Invalid editor link'})
+                    if pending_path(doc_id).is_file():          # the layers may already have been built by an upload
+                        done = json.loads(pending_path(doc_id).read_text()).get('done')
+                        if done and service.doc_path(done).is_file():
+                            return self.send(302, b'', 'text/plain', {'Location': f'/?token={doc_key(done)}&id={done}'})
                     return self.send(302, b'', 'text/plain', {'Location': f'/?token={key}&id={doc_id}'})
                 if route.startswith('/upload/'):
                     if not ticket_ok(route[8:]):
@@ -368,8 +397,9 @@ def make_handler(base_url):
                 origin = self.headers.get('Origin')
                 if origin and route.startswith('/api/') and urlsplit(origin).netloc != self.headers.get('Host'):
                     return self.send(403, {'error': 'Cross-origin request rejected'})
-                if route == '/mcp':
-                    if not self.bearer_ok():
+                if route == '/mcp' or route.startswith('/mcp/'):
+                    url_key = route[5:] or parse_qs(parts.query).get('key', [''])[0]
+                    if not self.bearer_ok(url_key):
                         return self.send(401, {'error': 'Missing or wrong API key'}, headers={'WWW-Authenticate': 'Bearer'})
                     return self.mcp(json.loads(self.body(20_000_000)))
                 if route.startswith('/upload/'):
@@ -383,7 +413,9 @@ def make_handler(base_url):
                         return self.send(403, {'error': 'Invalid or used-up editor link'})
                     record = json.loads(pending_path(pid).read_text())
                     document = build_document(store_image(self.body(MAX_BYTES)), record['manifest'], record.get('imageSize'))
-                    return self.send(200, {'document': document, 'token': doc_key(document['id'])})
+                    record['done'] = document['id']
+                    pending_path(pid).write_text(json.dumps(record))
+                    return self.send(200, {'document': document, 'token': doc_key(document['id']), 'documentId': document['id']})
                 if route in ('/api/save', '/api/png'):
                     payload = json.loads(self.body(45_000_000))
                     token = parse_qs(parts.query).get('token', [''])[0]
@@ -415,11 +447,11 @@ def make_handler(base_url):
             try:
                 if method == 'initialize':
                     result = {'protocolVersion': PROTOCOL, 'capabilities': {'tools': {}, 'resources': {}},
-                              'serverInfo': {'name': 'hooimgedit', 'version': '0.1.0'}}
+                              'serverInfo': {'name': 'hooimgedit', 'version': '0.1.0'}, 'instructions': GUIDE}
                 elif method == 'ping':
                     result = {}
                 elif method == 'tools/list':
-                    result = {'tools': [dict(t, _meta={'ui': {'resourceUri': EDITOR_URI}}) if t['name'] == 'open_poster_editor' else t for t in TOOLS]}
+                    result = {'tools': [dict(t, _meta={'ui': {'resourceUri': EDITOR_URI}, 'openai/fileParams': ['image']}) if t['name'] == 'open_poster_editor' else t for t in TOOLS]}
                 elif method == 'resources/list':
                     result = {'resources': [{'uri': EDITOR_URI, 'name': 'HooImgEdit poster editor', 'mimeType': APP_MIME}]}
                 elif method == 'resources/read':

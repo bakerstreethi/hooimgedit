@@ -73,3 +73,12 @@ choose a picture, use the round handles to move or resize, and the tabs at the b
 conversation (the view is a thin frame around `editorUrl`; the server declares its own origin as the allowed frame and connect
 domain). Hosts that do not will just show the `editorUrl` link. Tested only against a mock host so far, not in real Claude,
 ChatGPT or Gemini clients. If a host's sandbox blocks file pickers in nested frames, use "Open in browser".
+
+## Handing the picture over (all routes)
+
+1. `image` — a file object `{download_url, file_id, ...}` (ChatGPT, `_meta["openai/fileParams"]`). Download URLs may redirect; they are fetched with the same size limit.
+2. `imageUrl` — any public https image.
+3. `uploadId` — from `create_upload` and a POST of the bytes.
+4. Nothing — the reply holds `editorUrl` and `directUploadUrl`. A shell with network access can `curl --data-binary @poster.png "<directUploadUrl>"`, after which `editorUrl` opens finished layers; otherwise the person picks the file in the editor.
+
+`initialize` returns an `instructions` text so assistants without skills still know the flow. If `HOOIMGEDIT_API_KEY` is set, `/mcp/<key>` and `/mcp?key=<key>` work as well as the `Authorization: Bearer` header (connector forms often only take a URL).

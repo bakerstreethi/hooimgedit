@@ -132,6 +132,49 @@ class RemoteTest(unittest.TestCase):
         self.assertIn(self.base, content['_meta']['ui']['csp']['frameDomains'])
         self.assertIn('ui/initialize', content['text'])
 
+    def test_direct_upload_then_link_opens_finished_layers(self):
+        _, body = self.tool('open_poster_editor', {'manifest': MANIFEST})
+        out = json.loads(body['result']['content'][0]['text'])
+        self.assertIn('/api/pending?id=', out['directUploadUrl'])
+        status, raw = post(out['directUploadUrl'], poster_bytes())
+        self.assertEqual(status, 200, raw)
+        document_id = json.loads(raw)['documentId']
+        class NoFollow(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *a, **k):
+                return None
+        try:
+            urllib.request.build_opener(NoFollow).open(out['editorUrl'])
+        except urllib.error.HTTPError as error:
+            self.assertEqual(error.code, 302)
+            self.assertIn('id='+document_id, error.headers['Location'])
+
+    def test_file_object_and_broken_file_reference(self):
+        os.environ['HOOIMGEDIT_ALLOW_PRIVATE_URLS'] = '1'
+        handler = type('H', (SimpleHTTPRequestHandler,), {'log_message': lambda *a: None})
+        folder = tempfile.mkdtemp()
+        Path(folder, 'p.png').write_bytes(poster_bytes())
+        web = ThreadingHTTPServer(('127.0.0.1', 0), lambda *a, **k: handler(*a, directory=folder, **k))
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        ref = {'download_url': f'http://127.0.0.1:{web.server_port}/p.png', 'file_id': 'file_1'}
+        _, body = self.tool('open_poster_editor', {'manifest': MANIFEST, 'image': ref})
+        self.assertIn('textLayers', body['result']['content'][0]['text'])
+        _, body = self.tool('open_poster_editor', {'manifest': MANIFEST, 'image': 'chat_upload'})   # mobile app sends a bare string
+        self.assertIn('editorUrl', body['result']['content'][0]['text'])
+        self.assertIn('waiting', body['result']['content'][0]['text'])
+        web.shutdown()
+
+    def test_key_in_url_and_instructions(self):
+        status, body = rpc(self.base, 'initialize', key='k1')
+        self.assertIn('open_poster_editor', body['result']['instructions'])
+        self.assertEqual(rpc(self.base, 'ping')[0], 401)
+        request = urllib.request.Request(self.base+'/mcp/k1', data=json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'ping'}).encode(), method='POST')
+        with urllib.request.urlopen(request) as response:
+            self.assertEqual(response.status, 200)
+        self.assertEqual(post(self.base+'/mcp/wrong', b'{}')[0], 401)
+        _, body = rpc(self.base, 'tools/list', key='k1')
+        tool = [x for x in body['result']['tools'] if x['name'] == 'open_poster_editor'][0]
+        self.assertEqual(tool['_meta']['openai/fileParams'], ['image'])
+
     def test_bad_shapes_are_reported_to_the_assistant(self):
         for bad, text in [({'paper': [1, 2, 3], 'texts': []}, 'paper'), ({'texts': [{'box': [1, 2, 3]}]}, 'texts[0].box'),
                           ({'photos': [{'polygon': [[1, 2]]}]}, 'polygon')]:
