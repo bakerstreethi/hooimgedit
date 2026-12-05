@@ -1,8 +1,6 @@
 <p align="center"><img src="docs/banner.svg" alt="HooImgEdit — 修改内容，保留设计" width="100%"></p>
 
 <p align="center">
-  <a href="https://render.com/deploy?repo=https://github.com/bakerstreethi/hooimgedit"><img src="https://render.com/images/deploy-to-render-button.svg" alt="Deploy to Render" height="34"></a>
-  &nbsp;
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-7950d1">
   <img alt="Python" src="https://img.shields.io/badge/python-3.10%2B-4b2fa0">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-remote%20server-172135">
@@ -19,24 +17,35 @@ AI 生图做的海报很漂亮，但文字是烧进像素里的：改一个错�
 
 ![工作原理](docs/flow.svg)
 
-## 三分钟试用
+## 三分钟用起来
 
-1. **部署你自己的一份**（免费）：点上面的 **Deploy to Render** 按钮，用 GitHub 登录，确认蓝图，等构建完成。会得到形如 `https://hooimgedit-xxxx.onrender.com` 的地址。打开 `/healthz`，看到 `{"ok": true}` 就说明服务活着。
-2. **接入你的 AI**：添加自定义 MCP 连接器，地址 `https://你的地址/mcp`（各平台步骤见下表）。
-3. **发一张海报，并说**“用 HooImgEdit 让我能编辑这张海报”。打开它返回的链接，点一行文字，直接打字。
+不用安装，也不用自己搭服务。HooImgEdit 是一个在线服务，你的 AI 直接连上去就行。
 
-不想用 Render？任何能跑 Docker 镜像的地方都行：`docker build -t hooimgedit . && docker run -p 8080:8080 -v hoo:/data hooimgedit`。只想本机使用、不建服务，见[参考手册](docs/guide.zh-CN.md)。
+1. **在你的 AI 里添加连接器**，地址是 `https://hooimgedit.onrender.com/mcp`（各平台步骤见下表）。
+2. **发一张海报，并说**“用 HooImgEdit 让我能编辑这张海报”。
+3. **打开它返回的链接**，点一行文字直接打字；点照片区域可以换图。
+
+> **预览服务。** 上面的地址是免费预览：闲置后唤醒最多要等一分钟，重启后文件不保留，目前还没有账号和配额保护。请不要发送机密内容。稳定的地址和付费方案在计划中。
+
+<details>
+<summary><b>自己部署一份</b>（可选：用于对隐私要求高的场景或二次开发）</summary>
+
+代码是开源的（AGPL-3.0），你可以自己托管。
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/bakerstreethi/hooimgedit)
+也可以在任何地方跑 Docker 镜像：`docker build -t hooimgedit . && docker run -p 8080:8080 -v hoo:/data hooimgedit`。
+当平台只接受一个地址时，设置 `HOOIMGEDIT_API_KEY`，并把 `https://你的地址/mcp/<密钥>` 作为连接器地址。详见 [docs/quickstart.md](docs/quickstart.md)、[docs/hosted.md](docs/hosted.md)。
+</details>
 
 ## 接入你的 AI 平台
 
 | 平台 | 在哪里添加 | 图片怎么交给编辑器 | 我们的测试状态 |
 |---|---|---|---|
-| **Claude**（网页、桌面、手机） | 设置 → 连接器 → 添加自定义连接器 → `https://你的地址/mcp` | 在 设置 → 功能 → 允许访问的网站 里加入你的域名，Claude 就能从沙箱直接上传；否则你在编辑器里再选一次同一张图 | 连接器能加载、工具能调用、编辑器能在浏览器打开；沙箱直传正在验证 |
+| **Claude**（网页、桌面、手机） | 设置 → 连接器 → 添加自定义连接器 → `https://hooimgedit.onrender.com/mcp` | 在 设置 → 功能 → 允许访问的网站 里加入 `hooimgedit.onrender.com`，Claude 就能从沙箱直接上传；否则你在编辑器里再选一次同一张图 | 连接器能加载、工具能调用、编辑器能在浏览器打开；沙箱直传正在验证 |
 | **ChatGPT** | 设置 → 应用/连接器 → 开发者模式 → 添加 MCP 服务器地址 | 聊天里的图片作为文件参数传入（`openai/fileParams`）。有反馈称手机 App 可能只传不完整的引用，此时退回“在编辑器里选图” | 按 OpenAI 文档实现，**我们还没测过** |
 | **Gemini** | 设置 → 已连接的应用 → 添加自定义应用，填 MCP 地址（Google 目前标注仅英文、个人账号） | 退回“在编辑器里选图” | **我们还没测过** |
-| **Claude Code、Codex、Cursor、Gemini CLI** | `claude mcp add --transport http hooimgedit https://你的地址/mcp`（其他客户端：在 MCP 设置里填同一个地址） | 助手有命令行，可以直接用 `curl` 把图传给服务 | 与 Claude 的流程一致，未单独测试 |
+| **Claude Code、Codex、Cursor、Gemini CLI** | `claude mcp add --transport http hooimgedit https://hooimgedit.onrender.com/mcp`（其他客户端：在 MCP 设置里填同一个地址） | 助手有命令行，可以直接用 `curl` 把图传给服务 | 与 Claude 的流程一致，未单独测试 |
 
-如果连接器表单没有请求头输入框，请在服务器设置 `HOOIMGEDIT_API_KEY`，并把 `https://你的地址/mcp/<你的密钥>` 作为地址。服务在连接时会返回一段简短的使用说明，所以没有“技能”功能的平台也知道怎么调用。仍然需要帮助的平台，可以粘贴 [docs/prompts.md](docs/prompts.md) 里的提示词。
+服务在连接时会返回一段简短的使用说明，所以没有“技能”功能的平台也知道怎么调用。仍然需要帮助的平台，可以粘贴 [docs/prompts.md](docs/prompts.md) 里的提示词。
 
 ## 编辑器里能做什么
 
@@ -55,8 +64,8 @@ AI 生图做的海报很漂亮，但文字是烧进像素里的：改一个错�
 
 - **实验阶段（v0.1）。** 不承诺无损还原源文件。文字识别、抠图、字体匹配都是近似的，发布前请检查。
 - **坐标由 AI 写。** 框画得粗，图层就粗；服务只检查格式，不检查准确度。
-- **Render 免费实例闲置 15 分钟会休眠，重启后磁盘清空。** 编辑器链接和上传的图都会消失。想保留内容，请用付费实例或带持久磁盘的自有服务器。
-- **还没有账号、配额和 OAuth。** 公开的实例务必设置 `HOOIMGEDIT_API_KEY`。
+- **预览服务闲置会休眠，重启后文件会丢。** 编辑器链接和上传的图都会消失，改完请及时下载 PNG。
+- **还没有账号、配额和 OAuth。** 它们会随付费服务一起提供；在此之前请把它当作公开演示。
 - **聊天内嵌显示**（MCP Apps）已实现，但并非所有客户端都会显示；链接始终可用。
 - 内置视觉模型（让用户不经聊天平台、直接在编辑器里上传）是计划中的功能，尚未实现。
 
@@ -83,4 +92,4 @@ hooimgedit serve-remote --port 8080    # 在本机跑托管服务
 
 ## 许可证与归属
 
-源代码：**AGPL-3.0**（见 [LICENSE](LICENSE) 和 [NOTICE.md](NOTICE.md)）：可自由使用、研究、修改和自建；如果把修改后的版本作为在线服务提供，必须公开你的修改。此前的版本是 MIT，对已获得的人仍然是 MIT。需要 AGPL 之外的用法可申请商业授权：请提 issue 联系。`examples/` 里的演示海报由本项目生成，已贡献到公共领域。依赖库保留各自的许可证。见[开源方案](docs/open-source-strategy.md)和 [TRADEMARK.md](TRADEMARK.md)。
+源代码：**AGPL-3.0**（见 [LICENSE](LICENSE) 和 [NOTICE.md](NOTICE.md)）：可自由使用、研究、修改和自建；如果把修改后的版本作为在线服务提供，必须公开你的修改。此前的版本是 MIT，对已获得的人仍然是 MIT。`examples/` 里的演示海报由本项目生成，已贡献到公共领域。依赖库保留各自的许可证。见[开源方案](docs/open-source-strategy.md)和 [TRADEMARK.md](TRADEMARK.md)。

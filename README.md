@@ -1,8 +1,6 @@
 <p align="center"><img src="docs/banner.svg" alt="HooImgEdit — Edit the image. Keep the design." width="100%"></p>
 
 <p align="center">
-  <a href="https://render.com/deploy?repo=https://github.com/bakerstreethi/hooimgedit"><img src="https://render.com/images/deploy-to-render-button.svg" alt="Deploy to Render" height="34"></a>
-  &nbsp;
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-7950d1">
   <img alt="Python" src="https://img.shields.io/badge/python-3.10%2B-4b2fa0">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-remote%20server-172135">
@@ -19,24 +17,35 @@ AI image models make gorgeous posters, but the words are baked into the pixels. 
 
 ![How it works](docs/flow.svg)
 
-## Try it in three minutes
+## Use it in three minutes
 
-1. **Deploy your own copy** (free): press the **Deploy to Render** button above, sign in with GitHub, accept the blueprint, wait for the build. You get an address like `https://hooimgedit-xxxx.onrender.com`. Open `/healthz` to check it answers `{"ok": true}`.
-2. **Connect it to your AI** as a custom MCP connector, using `https://YOUR-ADDRESS/mcp` (steps per platform in the table below).
-3. **Send a poster and say** *“Use HooImgEdit so I can edit this poster.”* Open the link it returns, tap a line of text, type.
+No install, no server. HooImgEdit is an online service your AI connects to.
 
-Prefer not to use Render? Anything that runs a Docker image works (`docker build -t hooimgedit . && docker run -p 8080:8080 -v hoo:/data hooimgedit`). For local use without a server, see the [reference guide](docs/guide.md).
+1. **Add the connector** in your AI: the address is `https://hooimgedit.onrender.com/mcp` (per-platform steps below).
+2. **Send a poster and say** *“Use HooImgEdit so I can edit this poster.”*
+3. **Open the link it returns**, tap a line of text, type. Tap a photo area to swap the picture.
+
+> **Preview service.** The address above is a free preview: it may take up to a minute to wake up, files are not kept after a restart, and it is not yet protected by accounts or quotas. Do not send anything confidential. Paid plans and a stable address are planned.
+
+<details>
+<summary><b>Run your own copy</b> (optional: for privacy-sensitive use or development)</summary>
+
+The code is open (AGPL-3.0), so you can host it yourself.
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/bakerstreethi/hooimgedit)
+Or run the Docker image anywhere: `docker build -t hooimgedit . && docker run -p 8080:8080 -v hoo:/data hooimgedit`.
+Set `HOOIMGEDIT_API_KEY` and use `https://YOUR-ADDRESS/mcp/<key>` as the connector URL when a platform only accepts a URL. Details: [docs/quickstart.md](docs/quickstart.md), [docs/hosted.md](docs/hosted.md).
+</details>
 
 ## Connect your AI platform
 
 | Platform | Where to add it | How the picture reaches the editor | Our test status |
 |---|---|---|---|
-| **Claude** (web, desktop, mobile) | Settings → Connectors → *Add custom connector* → `https://YOUR-ADDRESS/mcp` | Claude uploads from its sandbox if you add your domain under Settings → Capabilities → *Allowed websites*; otherwise you pick the same file once in the editor | Connector loads, tools run, editor opens in the browser. Direct upload from the sandbox is being verified |
+| **Claude** (web, desktop, mobile) | Settings → Connectors → *Add custom connector* → `https://hooimgedit.onrender.com/mcp` | Claude uploads from its sandbox if you add `hooimgedit.onrender.com` under Settings → Capabilities → *Allowed websites*; otherwise you pick the same file once in the editor | Connector loads, tools run, editor opens in the browser. Direct upload from the sandbox is being verified |
 | **ChatGPT** | Settings → Apps/Connectors → developer mode → add an MCP server URL | The attached picture is passed as a file parameter (`openai/fileParams`). Reports say the mobile app may send an incomplete reference; the editor-pick fallback then applies | Implemented from OpenAI's documentation, **not yet tested by us** |
 | **Gemini** | Settings → Connected apps → *Add a custom app* with the MCP URL (Google lists it as English-only, personal accounts) | Editor-pick fallback | **Not yet tested by us** |
-| **Claude Code, Codex, Cursor, Gemini CLI** | `claude mcp add --transport http hooimgedit https://YOUR-ADDRESS/mcp` (other clients: same URL in their MCP settings) | The assistant has a shell, so it can `curl` the file straight to the service | Works the same way as the Claude flow; not separately tested |
+| **Claude Code, Codex, Cursor, Gemini CLI** | `claude mcp add --transport http hooimgedit https://hooimgedit.onrender.com/mcp` (other clients: same URL in their MCP settings) | The assistant has a shell, so it can `curl` the file straight to the service | Works the same way as the Claude flow; not separately tested |
 
-If your connector form has no header field, set `HOOIMGEDIT_API_KEY` on the server and use `https://YOUR-ADDRESS/mcp/<your-key>` as the URL. The server also returns a short usage guide at connect time, so platforms without “skills” still know how to call it. If a platform needs more help, paste a prompt from [docs/prompts.md](docs/prompts.md).
+The server returns a short usage guide at connect time, so platforms without “skills” still know how to call it. If a platform needs more help, paste a prompt from [docs/prompts.md](docs/prompts.md).
 
 ## What you can do in the editor
 
@@ -55,8 +64,8 @@ The assistant sends one short request (coordinates and the current wording), a f
 
 - **Experimental (v0.1).** Not a promise of lossless source recovery. OCR, cut-outs and font matching are approximate; review before publishing.
 - **The AI writes the coordinates.** Sloppy boxes give sloppy layers; the manifest is checked for shape, not for accuracy.
-- **Free Render instances sleep after 15 minutes and lose their disk on restart.** Editor links and uploads disappear. Use a paid instance or your own server with a persistent disk for anything you want to keep.
-- **No accounts, quotas or OAuth yet.** Do not expose a public instance without `HOOIMGEDIT_API_KEY`.
+- **The preview service sleeps when idle and forgets files on restart.** Editor links and uploads disappear; download your PNG when you are done.
+- **No accounts, quotas or OAuth yet.** They come with the paid service; until then treat it as a public demo.
 - **In-chat embedding** (MCP Apps) is implemented but is not shown by every client; the link always works.
 - A built-in vision model (so that users can upload straight into the editor with no chat platform) is planned, not built.
 
@@ -83,4 +92,4 @@ hooimgedit serve-remote --port 8080    # the hosted service, locally
 
 ## Licence and ownership
 
-Source code: **AGPL-3.0** (see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md)): free to use, study, modify and self-host; if you offer a modified version as an online service you must publish your changes. Earlier versions were MIT and stay MIT for those who received them. A commercial licence is available for uses outside the AGPL: open an issue to ask. The demonstration posters in `examples/` are generated by this project and dedicated to the public domain. Dependencies keep their own licences. See the [open-source plan](docs/open-source-strategy.md) and [TRADEMARK.md](TRADEMARK.md).
+Source code: **AGPL-3.0** (see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md)): free to use, study, modify and self-host; if you offer a modified version as an online service you must publish your changes. Earlier versions were MIT and stay MIT for those who received them. The demonstration posters in `examples/` are generated by this project and dedicated to the public domain. Dependencies keep their own licences. See the [open-source plan](docs/open-source-strategy.md) and [TRADEMARK.md](TRADEMARK.md).

@@ -1,20 +1,18 @@
 # Quick start for every AI platform
 
-You need one thing first: a running HooImgEdit service with a public **https** address. Everything below uses `https://YOUR-ADDRESS`.
+Everything below uses the hosted preview service at `https://hooimgedit.onrender.com` (connector address `https://hooimgedit.onrender.com/mcp`). It is free for now, may take up to a minute to wake up, and does not keep files after a restart.
 
-## Step 0 — get an address
+## Optional: run your own copy
 
-**Render (free, 5 minutes).** Press *Deploy to Render* in the [README](../README.md), sign in with GitHub, apply the blueprint, wait for the Docker build. Open `https://YOUR-ADDRESS/healthz`; it must answer `{"ok": true}`. The first request after a nap takes 30–60 s.
-Free instances sleep after 15 minutes and lose their disk on restart (editor links stop working). For lasting use pick a paid instance with a disk, or any VPS with Docker plus Caddy for HTTPS (`poster.example.com { reverse_proxy localhost:8080 }`).
-
-**Own domain.** In Render: service → Settings → Custom Domains → add `poster.example.com`, create the CNAME record Render shows, wait for verification, then set `HOOIMGEDIT_PUBLIC_URL=https://poster.example.com` and redeploy.
-
-**Protect it.** Set `HOOIMGEDIT_API_KEY` to a long random string. Then use `https://YOUR-ADDRESS/mcp/<key>` wherever a platform only asks for a URL. Keep `HOOIMGEDIT_SECRET` fixed (the blueprint generates one).
+Only needed for privacy-sensitive use or development. Use the *Deploy to Render* button in the [README](../README.md), or run the Docker image (`docker build -t hooimgedit . && docker run -p 8080:8080 -v hoo:/data hooimgedit`). Then replace `https://hooimgedit.onrender.com` below with your address and check `/healthz` answers `{"ok": true}`.
+Free Render instances sleep after 15 minutes and lose their disk on restart; for lasting use take a paid instance with a disk, or a VPS with Docker plus Caddy for HTTPS.
+Own domain on Render: Settings → Custom Domains → add it, create the CNAME record shown, wait for verification, then set `HOOIMGEDIT_PUBLIC_URL`.
+Protect your copy: set `HOOIMGEDIT_API_KEY` and use `https://YOUR-ADDRESS/mcp/<key>` where a platform only asks for a URL; keep `HOOIMGEDIT_SECRET` fixed (the blueprint generates one).
 
 ## Claude (web, desktop, mobile)
 
-1. Settings → Connectors → **Add custom connector**. URL: `https://YOUR-ADDRESS/mcp` (or `/mcp/<key>`). A warning that the connector is unverified is normal for custom connectors.
-2. Optional but recommended: Settings → Capabilities → **Allowed websites** → add `YOUR-ADDRESS` (domain only). This lets Claude's sandbox send the picture straight to the service.
+1. Settings → Connectors → **Add custom connector**. URL: `https://hooimgedit.onrender.com/mcp` (or `/mcp/<key>`). A warning that the connector is unverified is normal for custom connectors.
+2. Optional but recommended: Settings → Capabilities → **Allowed websites** → add `hooimgedit.onrender.com` (domain only). This lets Claude's sandbox send the picture straight to the service.
 3. New chat → send the poster → *“Use HooImgEdit so I can edit this poster.”*
 4. Open the link. If the layers are not built yet, pick the same poster once. Tap text to type.
 
@@ -22,7 +20,7 @@ Note: Claude can show the editor inside the chat on some clients; if you see an 
 
 ## ChatGPT
 
-1. Settings → Apps / Connectors → enable developer mode → add an MCP server: `https://YOUR-ADDRESS/mcp`.
+1. Settings → Apps / Connectors → enable developer mode → add an MCP server: `https://hooimgedit.onrender.com/mcp`.
 2. Attach the poster in the chat and ask the same sentence. ChatGPT passes attached files to tools that declare a file parameter, and HooImgEdit does (`image`, `openai/fileParams`). Some mobile builds reportedly send only an ID without a download URL; the editor then asks you to pick the file.
 3. Not yet tested by the maintainers: please report what you see.
 
@@ -35,7 +33,7 @@ Note: Claude can show the editor inside the chat on some clients; if you see an 
 ## Coding agents (Claude Code, Codex, Cursor, Gemini CLI)
 
 ```bash
-claude mcp add --transport http hooimgedit https://YOUR-ADDRESS/mcp
+claude mcp add --transport http hooimgedit https://hooimgedit.onrender.com/mcp
 ```
 Other clients: add an HTTP MCP server with the same URL. These agents have a shell, so they can `curl` the file to the `directUploadUrl` the tool returns. See the setup prompt in [prompts.md](prompts.md).
 
