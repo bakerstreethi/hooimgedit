@@ -1,6 +1,6 @@
 ---
 name: hooimgedit
-description: Open any image that contains text or photos (poster, flyer, menu, cover, card, AI-generated picture, screenshot) in a click-to-edit editor: tap text to retype it, tap a photo to swap it, and every other pixel stays identical, with no regenerating. USE THIS whenever the user sends or mentions an image and wants to edit, change, fix, translate or update it, however vague ("edit this", "我要编辑这张图/海报", "改一下", "这张图能改吗", "fix the typo", "change the date"). It opens the editor first, so the person does not need to know what to change. Not for drawing a new image.
+description: Open any image that contains text or photos (poster, flyer, menu, cover, card, AI-generated picture, screenshot) in a click-to-edit editor: tap text to retype it, tap a photo to swap it, and every other pixel stays identical, with no regenerating. USE THIS whenever the user sends or mentions an image, including one you just generated in this conversation, and wants to edit, change, fix, translate or update it, however vague ("edit this", a bare "编辑" or "edit" after an image, "我要编辑这张图/海报", "改一下", "这张图能改吗", "fix the typo", "change the date"). It opens the editor first, so the person does not need to know what to change. Not for drawing a new image.
 ---
 
 # HooImgEdit
@@ -10,6 +10,8 @@ Turns a finished raster poster into editable text and photo layers. **You look a
 Run everything from this skill's folder: `python3 hoo.py <command> ...` (called `hoo` below). It needs numpy, opencv-python-headless, Pillow, pytesseract and pandas; if one is missing the launcher names it and prints the `pip install` line. If a call fails, report the error plainly; never fall back to regenerating the image unless asked.
 
 **Default: open the editor.** Whenever the person wants to edit an image, build the editor page (`page`) right away and show it; do not ask what to change first. If they already said the change ("2024 → 2026", "translate to English"), put the NEW wording in each line's `text` so the page opens with it applied. Use `recompose` (or `edit` where available) only when they ask for a finished PNG instead.
+
+**Right after you generated an image:** treat a short reply like "编辑", "改字" or "edit" as this request. Use the generated picture's file (look in the sandbox, e.g. the image-generation output or `/mnt/data`); if you cannot reach it as a file, say so in one line and ask the person to attach the picture. After you generate an image for someone, you may add one line offering to open it in the editor.
 
 ## Pick the route
 
