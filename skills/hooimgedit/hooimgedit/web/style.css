@@ -13,3 +13,22 @@ body[data-panel=photos] aside:not(#inspector),body[data-panel=layers] aside:not(
 #tabs{display:flex;position:fixed;left:0;right:0;bottom:0;height:56px;background:white;border-top:1px solid #e4e7ee;z-index:40}#tabs button{flex:1;border:0;border-radius:0;font-size:15px}#tabs button.on{color:#6242b3;background:#f2edff}
 .zoom{bottom:68px;right:10px}.handle{width:30px;height:30px;bottom:-15px;right:-15px;border-radius:50%}.mover{width:32px;height:32px;top:-16px;left:-16px;font-size:17px}
 input,textarea,select{font-size:16px}#tray{grid-template-columns:repeat(4,1fr)}.trayx{width:24px;height:24px;line-height:22px}.node{touch-action:pan-x pan-y}.node.active{touch-action:pan-x pan-y}.node:hover{outline-color:transparent}.node.active{outline:2px solid #7950d1}.photo .hint{display:none}}
+/* context panel, zoom, background */
+.zoom{position:fixed;top:90px;bottom:auto;right:300px;left:auto;z-index:20}.zoom output{min-width:44px;text-align:center;font-size:12px;color:#5b6475}.zoom button{width:30px;height:30px}
+.node.bg{pointer-events:none}.node.bg .mover,.node.bg .handle{pointer-events:auto}
+h4{font-size:12px;color:#748097;margin:18px 0 8px;font-weight:600}
+#inspector label{display:block;margin:10px 0 0;font-size:12px;color:#5b6475}#inspector label input,#inspector label select,#inspector label textarea{display:block;width:100%;margin-top:4px;padding:8px 10px;border:1px solid #e0e4ed;border-radius:8px;font:inherit;color:#172135;background:#fff}
+#inspector label.custom{display:flex;align-items:center;justify-content:space-between;gap:10px}#inspector label.custom input{width:44px;height:32px;padding:2px;margin:0}
+#photothumb{display:block;width:100%;max-height:150px;object-fit:contain;background:#f4f5f9;border-radius:8px;margin:8px 0}
+#p-photo button,#p-global>button{width:100%;margin-top:8px;height:auto;border-radius:10px;padding:10px 14px}#p-global>.upload{margin-top:8px}
+.seg{display:flex;margin-top:12px}.seg button{flex:1;width:auto;height:34px;border-radius:0;margin-left:-1px}.seg button:first-child{border-radius:8px 0 0 8px;margin-left:0}.seg button:last-child{border-radius:0 8px 8px 0}.seg button.on{background:#eee8fb;border-color:#bca9e8;color:#6242b3}
+#swatches{display:flex;flex-wrap:wrap;gap:8px}.sw{width:28px;height:28px;padding:0;border-radius:50%}.sw.on{outline:2px solid #7950d1;outline-offset:2px}
+#combos{display:grid;grid-template-columns:1fr 1fr;gap:8px}.combo{width:auto;height:auto;padding:8px;border-radius:10px;font-size:12px;text-align:left;display:flex;flex-direction:column;gap:6px}.strip{display:flex;height:20px;border-radius:6px;overflow:hidden;border:1px solid #e0e4ed}.strip i{flex:1}
+details#p-adv{margin-top:16px;font-size:12px;color:#5b6475}details#p-adv summary{cursor:pointer;margin-bottom:6px}
+#layers .layer{font-size:13px}
+@media(max-width:800px){.zoom{top:60px;bottom:auto;right:8px}}
+[hidden]{display:none!important}
+#inspector .upload input,#inspector label.upload input{display:none}
+.zoom button{display:flex;align-items:center;justify-content:center;line-height:1;padding:0}
+#inspector label.custom{display:flex!important;flex-direction:row;align-items:center;justify-content:space-between}
+

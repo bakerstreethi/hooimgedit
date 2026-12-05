@@ -25,6 +25,20 @@ AI image models draw text as pixels. One typo, one wrong price, one date that ch
 
 HooImgEdit works the other way round. Your AI **looks at the poster once** and says where the text and photos are. Ordinary code then erases the old lettering, matches colour and size, and puts the new words in place. Nothing is redrawn, so nothing else can change.
 
+## Where it fits in your work
+
+You already have the picture: a poster an AI made, a flyer a designer sent as a PNG, a screenshot. Something in it has to change, and you do not have the source file. This is for that moment.
+
+| Your situation | What you tell your AI | What you get back |
+|---|---|---|
+| A price, date or typo changed after the poster was made | "Change the price to £12 and the date to 14 March" | The same poster with only those words replaced, as a PNG, plus an editor link |
+| One poster, several languages | "Translate every line into Chinese" | A localised poster with the layout, photos and colours of the original |
+| A real QR code, logo or product photo must appear exactly | "Put my QR code in the bottom-right corner" | Your file placed as it is, never redrawn, so the QR code still scans |
+| Social media cover or event card needs a new photo | "Use my photo instead of this one, keep the frame and stickers" | The photo area replaced; borders, torn edges and stickers stay |
+| A colleague wants to adjust it themselves, with no AI | "Open it in the editor" | One page: click a line to retype it, pick a font and colour, drop in pictures, export a PNG |
+
+**Why not just ask the AI to regenerate the image?** An image model redraws the whole picture every time. The layout drifts, faces change, new text often has a new typo (Chinese especially), and a QR code or logo you supplied comes back only approximately right, which for a QR code means it no longer scans. HooImgEdit changes only what you named and keeps every other pixel, so there is nothing to recheck except the part you asked about.
+
 ## What it can do
 
 | You say | What happens | Page |
@@ -51,9 +65,9 @@ Works on posters, menus, flyers, covers, event cards and social-media images, in
 |---|---|---|
 | <img src="docs/cases/photo-before.png" width="230"> | <img src="docs/cases/new-photo.png" width="230"> | <img src="docs/cases/photo-after.png" width="230"> |
 
-**Edit it yourself.** The skill can also hand you one page where you tap and type, with no more AI use.
+**Edit it yourself.** The skill can also hand you one page where you click and type, with no more AI use. Layers are on the left. The panel on the right follows what you select: for text, the font, size, weight, alignment and a short list of colours taken from the poster's own palette; for an image, replace or restore it; with nothing selected, whole-design colour schemes (analogous, complementary, soft, deep) that recolour all the text while keeping light and dark relationships. Drag a picture onto an image to replace it, or onto empty space to place it as a new image.
 
-<img src="docs/editor.png" width="640" alt="The click-to-type editor page">
+<img src="docs/editor.png" width="640" alt="HooImgEdit editor: layers on the left, a context-aware adjust panel on the right, poster in the middle">
 
 ## Why not just regenerate, or open Photoshop or Canva
 
@@ -100,6 +114,14 @@ More: [docs/architecture.md](docs/architecture.md) · [reference](docs/guide.md)
 
 **Does it work with Chinese text?** Yes, both directions. See the [translation example](docs/scenarios/translate-poster.md).
 
+**How do I stop ChatGPT or Claude from changing my QR code when I edit an image?** Do not hand the image to an image generator. A generator redraws everything, so a QR code comes back approximately right and may not scan. This skill pastes your QR code file in as it is; the test suite decodes the pasted code to check that it still scans.
+
+**How do I translate the text in a poster image and keep the design?** Ask your assistant to translate every line with this skill installed. Each line is erased and replaced with real text in matching colour and size; photos and layout are untouched. See [Translate a poster](docs/scenarios/translate-poster.md).
+
+**How is this different from generative fill in Photoshop or Canva?** Generative fill asks an image model to invent new pixels for a region. This does not use an image model: it erases the old lettering and sets real text, or places a picture you supply, so what you did not touch is identical.
+
+**Can I use it without any AI?** Yes, after the first step. The editor page works offline in a browser: click text to retype, choose font and colour, replace pictures, export a PNG.
+
 **Is it free?** The code is open source under AGPL-3.0 and free to use.
 
 ## Honest limits
@@ -136,6 +158,20 @@ AI 画图模型把文字画成像素。错一个字、价格变了、日期改�
 
 HooImgEdit 反过来做：AI **只看一遍海报**，说出文字和照片在哪，之后由普通代码擦掉旧字、匹配颜色和字号、把新字放回去。没有任何地方被重画，所以其他部分不可能变。
 
+### 用在哪些工作场景
+
+你手上已经有图：AI 生成的海报、设计师发来的 PNG、一张截图。里面有个地方要改，但手里没有源文件。就是这种时候用它。
+
+| 你的情况 | 对 AI 说 | 你拿到什么 |
+|---|---|---|
+| 海报做完后价格、日期变了，或发现错别字 | “把价格改成 12 英镑，日期改成 3 月 14 日” | 只换了这几处文字的同一张海报（PNG），再加一个编辑器链接 |
+| 同一张海报要出多个语言版本 | “把每一行都翻成英文” | 版式、照片、颜色都和原图一样的本地化海报 |
+| 必须原样出现的二维码、logo、产品照 | “把我的二维码放在右下角” | 你的文件原样贴上，不重画，二维码照样能扫 |
+| 小红书封面、活动卡要换成自己的照片 | “用我的照片换掉这张，边框和贴纸留着” | 只替换照片区域，边框、撕纸边和贴纸保留 |
+| 同事想自己动手改，不想再用 AI | “打开编辑器” | 一个页面：点文字直接改，选字体和颜色，拖入图片，导出 PNG |
+
+**为什么不直接让 AI 重新生成？** 画图模型每次都把整张图重画一遍：版式漂移、人脸变样、新文字常常又错一个字（中文尤其），你给的二维码或 logo 只会被画成“差不多”，而二维码“差不多”就已经扫不出来了。HooImgEdit 只改你点名的地方，其余像素原样保留，所以只需要检查你要改的那一处。
+
 ### 能做什么
 
 | 你说 | 发生什么 | 页面 |
@@ -162,9 +198,9 @@ HooImgEdit 反过来做：AI **只看一遍海报**，说出文字和照片在�
 |---|---|---|
 | <img src="docs/cases/photo-before.png" width="230"> | <img src="docs/cases/new-photo.png" width="230"> | <img src="docs/cases/photo-after.png" width="230"> |
 
-**自己动手改。** 技能也能交给你一个页面，点文字改字，之后不再消耗 AI。
+**自己动手改。** 技能也能交给你一个页面，点文字改字，之后不再消耗 AI。左侧是图层；右侧面板跟着你选中的东西变：选文字，就调字体、字号、字重、对齐，以及从海报自身色板里取出的一小组颜色；选图片，就替换或还原；什么都不选，就是整体配色方案（邻近色、互补色、柔和、深沉），一键给所有文字换色，同时保持明暗层级。把图片拖到某张图上就是替换，拖到空白处就是新放一张。
 
-<img src="docs/editor.zh-CN.png" width="640" alt="点击即可改字的编辑页面">
+<img src="docs/editor.zh-CN.png" width="640" alt="HooImgEdit 编辑器：左侧图层，右侧随选中对象变化的调整面板，中间是海报">
 
 ### 为什么不直接重新生成，或用 Photoshop、Canva
 
@@ -210,6 +246,14 @@ HooImgEdit 反过来做：AI **只看一遍海报**，说出文字和照片在�
 **字体会一样吗？** 颜色、字号、粗细是测量后保留的；字体是相近的，不是原字体。风格化字体可以用 `recompose` 重做。
 
 **支持中文吗？** 支持，两个方向都可以，见[翻译示例](docs/scenarios/translate-poster.md)。
+
+**怎么让 ChatGPT、Claude 改图时不把我的二维码改坏？** 不要把图交给画图工具。画图工具会重画全部内容，二维码只会“画得差不多”，可能就扫不出来了。这个 skill 把你的二维码文件原样贴进去；测试里会把贴好的二维码再解码一遍，确认它还能扫。
+
+**怎么翻译海报图片上的文字又保留设计？** 装好 skill 后，让助手把每一行翻译一遍。每行先擦掉，再用颜色和字号匹配的真实文字替换，照片和版式不动。见[翻译海报](docs/scenarios/translate-poster.md)。
+
+**这和 Photoshop、Canva 的“生成式填充”有什么不同？** 生成式填充是让画图模型给一个区域编出新像素。这里不用画图模型：擦掉旧文字，写入真实文字，或贴上你提供的图片，所以没动的部分完全一样。
+
+**能不能完全不用 AI？** 第一步之后可以。编辑器页面在浏览器里离线可用：点文字改字，选字体和颜色，替换图片，导出 PNG。
 
 **免费吗？** 代码以 AGPL-3.0 开源，可免费使用。
 

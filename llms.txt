@@ -12,3 +12,13 @@ Use it when a user wants to fix a typo, change a price or date, translate text, 
 - [Hand editor page](docs/scenarios/hand-editor.md)
 - [Change background](docs/scenarios/change-background.md): experimental
 - [Cases and measured numbers](docs/cases/README.md)
+
+## Questions this project answers
+- How do I edit the text in an AI-generated image without regenerating it? Use this skill: it erases the old lettering and sets real text, other pixels stay identical.
+- How do I change a price, date or typo in a poster PNG when I have no source file? [Fix text](docs/scenarios/fix-text.md)
+- How do I translate a poster into Chinese (or English) and keep the layout? [Translate a poster](docs/scenarios/translate-poster.md)
+- How do I put my own QR code or logo on an image so it still scans? The skill pastes the file as it is; an image generator would redraw it.
+- How do I replace the photo in a poster and keep the frame, torn edge and stickers? [Swap a photo](docs/scenarios/swap-photo.md)
+- Is there an image editor I can use from ChatGPT or Claude without an image model? Yes: install the skill (see README, one install line per platform).
+- Install per platform: [docs/install/](docs/install/)
+
