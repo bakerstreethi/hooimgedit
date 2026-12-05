@@ -17,7 +17,18 @@ AI image models make gorgeous posters, but the words are baked into the pixels. 
 
 ![How it works](docs/flow.svg)
 
-## Use it in three minutes
+## Two ways to use it
+
+**A. Install as a skill (picture never leaves the chat).** The skill runs in your AI's own sandbox, so the poster you attached is already there. The result is a single editor page that opens inside the chat.
+
+- **Claude Code:** `/plugin marketplace add bakerstreethi/hooimgedit` then `/plugin install hooimgedit@hooimgedit`
+- **Claude Code, Codex, Cursor and others:** `npx add-skill bakerstreethi/hooimgedit`
+- **Claude.ai (web, mobile):** Settings → Capabilities → Skills → upload [`dist/hooimgedit-skill.zip`](dist/hooimgedit-skill.zip)
+- **Any agent:** paste the repo address and say *“install the skill in skills/hooimgedit from this repo”*
+
+**B. Connect the online service (MCP).** See below; best when the platform can pass the picture itself or you want a shareable editor link.
+
+## Use it in three minutes (online service)
 
 No install, no server. HooImgEdit is an online service your AI connects to.
 

@@ -539,6 +539,11 @@ def build_parser():
     layers_cmd.add_argument('manifest',help='JSON file or inline JSON (texts hold the CURRENT wording; photos may carry "image" to pre-fill)')
     layers_cmd.add_argument('--port',type=int,default=0)
     layers_cmd.add_argument('--no-open',action='store_true')
+    page_cmd=commands.add_parser('page',help='picture + manifest -> one self-contained HTML editor page (no server, no browser): the one-step route for AI chat sandboxes')
+    page_cmd.add_argument('image')
+    page_cmd.add_argument('manifest',help='JSON file or inline JSON')
+    page_cmd.add_argument('-o','--output',default='poster-editor.html')
+    page_cmd.add_argument('--image-size',nargs=2,type=int,metavar=('W','H'),help='size of the picture as the manifest coordinates see it (rescaled if the file differs)')
     html_cmd=commands.add_parser('html',help='write one self-contained HTML editor file for a layer document (for AI-chat artifacts)')
     html_cmd.add_argument('id',help='document ID from `layers`')
     html_cmd.add_argument('-o','--output',required=True)
@@ -590,6 +595,18 @@ def main(argv=None):
             text=args.manifest
             manifest=json.loads(text if text.lstrip().startswith('{') else Path(text).expanduser().read_text())
             args.doc=layers_poster(args.image,manifest)['id']
+        if command=='page':
+            from .standalone import standalone_html
+            from .remote import scale_manifest, clean_manifest
+            from PIL import Image
+            text=args.manifest
+            manifest=clean_manifest(json.loads(text if text.lstrip().startswith('{') else Path(text).expanduser().read_text()))
+            with Image.open(Path(args.image).expanduser()) as picture:
+                actual=list(picture.size)
+            document=layers_poster(args.image,scale_manifest(manifest,list(args.image_size) if args.image_size else None,actual))
+            target=Path(args.output).expanduser().resolve()
+            target.write_text(standalone_html(read_doc(document['id'])),encoding='utf-8')
+            return cli_json({'output':str(target),'bytes':target.stat().st_size,'textLayers':len(document['layers']),'documentId':document['id']})
         if command=='html':
             from .standalone import standalone_html
             target=Path(args.output).expanduser().resolve()

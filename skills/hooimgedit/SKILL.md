@@ -14,6 +14,17 @@ and runtime requirements are in [the project README](../../README.md). If neithe
 available, say so and give the install steps from the README; do not fall back to
 regenerating the image with a model unless the user asks for that.
 
+## Chat route: no server, no upload (works in Claude.ai web/mobile, Claude Code, Codex)
+
+The picture the person attached is already a file in your sandbox, so nothing needs to be uploaded anywhere.
+
+1. Install once per session: `pip install -q "git+https://github.com/bakerstreethi/hooimgedit"` (add `--break-system-packages` if pip asks).
+2. Look at the picture once and write `manifest.json` (see "Editable layers" below for the shape; coordinates are pixels of the picture as you see it).
+3. Run `hooimgedit page POSTER.png manifest.json -o poster-editor.html --image-size W H`. It builds the layers and writes ONE self-contained HTML page.
+4. Show `poster-editor.html` in the chat (publish it as an artifact if you have an artifact tool, otherwise send the file). The person taps text to retype it, taps a photo area to swap the picture, and exports a PNG, all inside the page.
+
+If pip or GitHub is blocked, say so plainly and fall back to the hosted MCP service below. Do not regenerate the image.
+
 ## When to use it
 
 Use it when **all** of these hold:

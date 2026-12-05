@@ -1,0 +1,11 @@
+{
+  "name": "hooimgedit",
+  "owner": {"name": "bakerstreethi"},
+  "plugins": [
+    {
+      "name": "hooimgedit",
+      "source": "./",
+      "description": "Turn a finished poster or AI-generated image into editable text and photo layers, then edit it in an in-chat page. One look at the picture, no image model."
+    }
+  ]
+}
