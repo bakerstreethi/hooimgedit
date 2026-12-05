@@ -1,0 +1,641 @@
+"""Recompose a poster from a short manifest written by the host AI.
+
+The AI only says WHAT is WHERE (a rough box per subject, a box + new string per text);
+this module turns that into pixels with no further model calls:
+
+  subjects  -> pixel-accurate cut-out (saliency prior + sticker-outline cue + GrabCut)
+  texts     -> old lettering measured (fill, stroke, width) and erased, new lettering drawn in that style
+  background-> optional replacement image, cover-fitted behind the subjects
+"""
+import base64
+import hashlib
+import io
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+MODEL_URL = 'https://github.com/danielgatis/rembg/releases/download/v0.0.0/silueta.onnx'
+MODEL_SHA256 = '75da6c8d2f8096ec743d071951be73b4a8bc7b3e51d9a6625d63644f90ffeedb'  # 44 MB
+MODEL_SIZE = 44173029
+
+
+class ManifestError(ValueError):
+    pass
+
+
+# ---------- subject cut-out ----------
+
+def ensure_model(data_dir, download=True):
+    """Return the path of the saliency model, downloading it once (44 MB) if allowed."""
+    path = Path(data_dir) / 'models' / 'silueta.onnx'
+    if path.is_file() and path.stat().st_size == MODEL_SIZE:
+        return path
+    if not download:
+        return None
+    return None   # lean build: no download; put silueta.onnx in <data>/models to enable the cut-out prior
+
+
+def saliency(img_bgr, model_path):
+    """Soft 0..1 map of salient things; coarse, used only as a prior for GrabCut."""
+    import onnxruntime as ort
+    h, w = img_bgr.shape[:2]
+    session = ort.InferenceSession(str(model_path), providers=['CPUExecutionProvider'])
+    x = cv2.cvtColor(cv2.resize(img_bgr, (320, 320), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB).astype('float32')/255
+    x = ((x-[0.485, 0.456, 0.406])/[0.229, 0.224, 0.225]).transpose(2, 0, 1)[None].astype('float32')
+    out = session.run(None, {session.get_inputs()[0].name: x})[0][0, 0]
+    out = (out-out.min())/(out.max()-out.min()+1e-8)
+    return cv2.resize(out, (w, h), interpolation=cv2.INTER_CUBIC)
+
+
+def outline_hull(img_bgr):
+    """Filled regions enclosed by white sticker outlines (common in AI-made posters)."""
+    white = ((img_bgr > 235).all(2)).astype('uint8')*255
+    closed = cv2.morphologyEx(white, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (41, 41)))
+    contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    hull = np.zeros(img_bgr.shape[:2], np.uint8)
+    for contour in contours:
+        if cv2.contourArea(contour) > 1500:
+            cv2.drawContours(hull, [contour], -1, 255, -1)
+    return hull
+
+
+def clamp_box(box, w, h):
+    if not isinstance(box, (list, tuple)) or len(box) != 4:
+        raise ManifestError('A box must be [x0, y0, x1, y1]')
+    x0, y0, x1, y1 = [int(round(v)) for v in box]
+    x0, x1 = sorted((max(0, min(w, x0)), max(0, min(w, x1))))
+    y0, y1 = sorted((max(0, min(h, y0)), max(0, min(h, y1))))
+    if x1-x0 < 8 or y1-y0 < 8:
+        raise ManifestError(f'Box {box} is empty or outside the image ({w}x{h})')
+    return x0, y0, x1, y1
+
+
+def rect_cut(img_bgr, box, iters=6, pad=8):
+    x0, y0, x1, y1 = box
+    roi = img_bgr[y0:y1, x0:x1]
+    labels = np.zeros(roi.shape[:2], np.uint8)
+    pad = min(pad, roi.shape[0]//4, roi.shape[1]//4)
+    cv2.setRNGSeed(1)
+    cv2.grabCut(roi, labels, (pad, pad, roi.shape[1]-2*pad, roi.shape[0]-2*pad),
+                np.zeros((1, 65)), np.zeros((1, 65)), iters, cv2.GC_INIT_WITH_RECT)
+    out = np.zeros(img_bgr.shape[:2], np.uint8)
+    out[y0:y1, x0:x1] = np.where((labels == 1) | (labels == 3), 255, 0)
+    return out
+
+
+def color_cut(img_bgr, box, iters=6):
+    """Thin dark-green things (branches) that saliency ignores: seed from hue, in its own GrabCut so the
+    green does not leak into the colour model of the other subjects."""
+    h, w = img_bgr.shape[:2]
+    x0, y0, x1, y1 = box
+    region = np.zeros((h, w), bool)
+    region[y0:y1, x0:x1] = True
+    hsv = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2HSV)
+    green = ((hsv[..., 0] > 35) & (hsv[..., 0] < 90) & (hsv[..., 1] > 60) & (hsv[..., 2] < 170) & region).astype('uint8')
+    if green.sum() < 200:
+        return rect_cut(img_bgr, box, iters)
+    labels = np.full((h, w), cv2.GC_BGD, np.uint8)
+    labels[region] = cv2.GC_PR_BGD
+    labels[(cv2.dilate(green, np.ones((15, 15), np.uint8)) > 0) & region] = cv2.GC_PR_FGD
+    labels[cv2.erode(green, np.ones((3, 3), np.uint8)) > 0] = cv2.GC_FGD
+    cv2.setRNGSeed(1)
+    cv2.grabCut(img_bgr, labels, None, np.zeros((1, 65)), np.zeros((1, 65)), iters, cv2.GC_INIT_WITH_MASK)
+    return np.where((labels == cv2.GC_FGD) | (labels == cv2.GC_PR_FGD), 255, 0).astype('uint8')
+
+
+def paper_cut(img_bgr, box, paper_bgr, tolerance=30):
+    """Paper labels and tags: whatever in the box is paper-coloured, lettering holes filled, biggest piece only."""
+    h, w = img_bgr.shape[:2]
+    x0, y0, x1, y1 = box
+    lab = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB).astype('float32')
+    paper_lab = cv2.cvtColor(np.uint8([[paper_bgr]]), cv2.COLOR_BGR2LAB).astype('float32')[0, 0]
+    near = np.zeros((h, w), np.uint8)
+    near[y0:y1, x0:x1] = (np.linalg.norm(lab[y0:y1, x0:x1]-paper_lab, axis=2) < tolerance).astype('uint8')*255
+    near = cv2.morphologyEx(near, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13)))
+    contours, _ = cv2.findContours(near, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    out = np.zeros((h, w), np.uint8)
+    if contours:
+        cv2.drawContours(out, [max(contours, key=cv2.contourArea)], -1, 255, -1)       # filled: lettering holes included
+    return out
+
+
+def extract_subjects(img_bgr, subjects, prior=None, iters=6, paper=None):
+    """subjects: [{'box': [...], 'mode': 'auto'|'rect'}]. 'rect' skips the prior (for things it misses, e.g. trees)."""
+    h, w = img_bgr.shape[:2]
+    prior = np.zeros((h, w), np.float32) if prior is None else prior
+    labels = np.full((h, w), cv2.GC_BGD, np.uint8)
+    hull = outline_hull(img_bgr)
+    rects, colors, papers, seeded = [], [], [], False
+    for subject in subjects:
+        box = clamp_box(subject['box'], w, h)
+        if subject.get('mode') == 'color':
+            colors.append(box)
+            continue
+        if subject.get('mode') == 'paper':
+            papers.append(box)
+            continue
+        if subject.get('mode') == 'rect' or prior.max() == 0:
+            rects.append(box)
+            continue
+        x0, y0, x1, y1 = box
+        region = np.zeros((h, w), bool)
+        region[y0:y1, x0:x1] = True
+        labels[region] = cv2.GC_PR_BGD
+        labels[region & (prior > 0.35)] = cv2.GC_PR_FGD
+        labels[region & (hull > 0)] = cv2.GC_PR_FGD
+        labels[cv2.erode(((prior > 0.85) & region).astype('uint8'), np.ones((25, 25), np.uint8)) > 0] = cv2.GC_FGD
+        seeded = True
+    for subject in subjects:
+        for hole in subject.get('exclude') or []:
+            ex0, ey0, ex1, ey1 = clamp_box(hole, w, h)
+            labels[ey0:ey1, ex0:ex1] = cv2.GC_BGD     # the host AI saw a leftover of the old background here
+    mask = np.zeros((h, w), np.uint8)
+    if seeded:
+        cv2.setRNGSeed(1)
+        cv2.grabCut(img_bgr, labels, None, np.zeros((1, 65)), np.zeros((1, 65)), iters, cv2.GC_INIT_WITH_MASK)
+        mask = np.where((labels == cv2.GC_FGD) | (labels == cv2.GC_PR_FGD), 255, 0).astype('uint8')
+    for box in rects:
+        mask = cv2.bitwise_or(mask, rect_cut(img_bgr, box, iters))
+    for box in colors:
+        mask = cv2.bitwise_or(mask, color_cut(img_bgr, box, iters))
+    for box in papers:
+        mask = cv2.bitwise_or(mask, paper_cut(img_bgr, box, np.array([235, 225, 205], 'float32') if paper is None else paper))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    count, lab, stats, _ = cv2.connectedComponentsWithStats(mask)
+    keep = np.zeros_like(mask)
+    for i in range(1, count):
+        if stats[i, 4] > 2500:
+            keep[lab == i] = 255
+    return keep
+
+
+def soft_alpha(mask):
+    return cv2.GaussianBlur(cv2.erode(mask, np.ones((3, 3), np.uint8)), (0, 0), 1.2).astype('float32')/255
+
+
+# ---------- text: measure, erase, redraw ----------
+
+def measure_text_style(img_bgr, box, ring=6):
+    """Measure the lettering inside a tight box: fill colour, stroke colour, stroke width, text mask."""
+    h, w = img_bgr.shape[:2]
+    x0, y0, x1, y1 = box
+    ox0, oy0, ox1, oy1 = max(0, x0-ring), max(0, y0-ring), min(w, x1+ring), min(h, y1+ring)
+    outer = img_bgr[oy0:oy1, ox0:ox1]
+    around = np.ones(outer.shape[:2], bool)
+    around[y0-oy0:y1-oy0, x0-ox0:x1-ox0] = False
+    backdrop = np.median(outer[around], axis=0) if around.any() else np.median(outer.reshape(-1, 3), axis=0)
+    # Lettering inside a pill or tag: the ring straddles the pill's edge, so also look at what dominates the box itself.
+    inside = img_bgr[y0:y1, x0:x1].reshape(-1, 3)
+    if len(inside) > 400:
+        sample = inside[::max(1, len(inside)//4000)].astype('float32')
+        _, label, centers = cv2.kmeans(sample, 2, None, (cv2.TERM_CRITERIA_EPS+cv2.TERM_CRITERIA_MAX_ITER, 20, 0.5), 3, cv2.KMEANS_PP_CENTERS)
+        counts = np.bincount(label.ravel(), minlength=2)
+        big = centers[counts.argmax()]
+        gap = np.linalg.norm(cv2.cvtColor(np.uint8([[big]]), cv2.COLOR_BGR2LAB).astype('float32')[0, 0]
+                             - cv2.cvtColor(np.uint8([[backdrop]]), cv2.COLOR_BGR2LAB).astype('float32')[0, 0])
+        if counts.max()/counts.sum() > 0.6 and gap > 25:
+            backdrop = big
+    lab = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB).astype('float32')
+    back_lab = cv2.cvtColor(np.uint8([[backdrop]]), cv2.COLOR_BGR2LAB).astype('float32')[0, 0]
+    distance = np.linalg.norm(lab-back_lab, axis=2)
+    text = np.zeros((h, w), np.uint8)
+    text[y0:y1, x0:x1] = (distance[y0:y1, x0:x1] > 28).astype('uint8')*255
+    text = cv2.morphologyEx(text, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    if text.sum() == 0:
+        raise ManifestError('No lettering found in the text box; give a tighter box around the old text')
+    interior = cv2.erode(text, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    if (interior > 0).sum() > 200:
+        pixels = img_bgr[interior > 0]
+    else:   # thin lettering has no interior; anti-aliased edge pixels would wash the colour out, so take the strongest 30%
+        strongest = distance >= np.percentile(distance[text > 0], 70)
+        pixels = img_bgr[(text > 0) & strongest]
+    fill = np.median(pixels, axis=0)
+    fill_lab = cv2.cvtColor(np.uint8([[fill]]), cv2.COLOR_BGR2LAB).astype('float32')[0, 0]
+    is_fill = (np.linalg.norm(lab-fill_lab, axis=2) < 30) & (text > 0)
+    rim = (text > 0) & ~is_fill
+    stroke_pixels = img_bgr[rim]
+    if len(stroke_pixels) > 200:
+        sample = stroke_pixels[::max(1, len(stroke_pixels)//4000)].astype('float32')
+        _, label, centers = cv2.kmeans(sample, 2, None, (cv2.TERM_CRITERIA_EPS+cv2.TERM_CRITERIA_MAX_ITER, 20, 0.5), 3, cv2.KMEANS_PP_CENTERS)
+        stroke = centers[np.bincount(label.ravel()).argmax()]      # the dominant rim colour, not a blend of fill and backdrop
+    else:
+        stroke = fill*0.25
+    contours, _ = cv2.findContours(is_fill.astype('uint8'), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    perimeter = sum(cv2.arcLength(c, True) for c in contours) or 1.0
+    width = float(np.clip(rim.sum()/perimeter, 0, 24))
+    return {'fill': [int(v) for v in fill[::-1]], 'stroke': [int(v) for v in stroke[::-1]],
+            'strokeWidth': round(width, 1), 'lineHeight': y1-y0, 'mask': text}
+
+
+def erase(img_bgr, mask):
+    grown = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    return cv2.inpaint(img_bgr, grown, 5, cv2.INPAINT_TELEA)
+
+
+def draw_text(canvas, box, text, style, font_file, index=0, align='center', rotate=0.0):
+    """Fit `text` (lines split on \\n) inside `box` with the measured fill and stroke; optional left align and rotation."""
+    x0, y0, x1, y1 = box
+    lines = [line for line in text.split('\n') if line.strip()]
+    if not lines:
+        return
+    box_w, box_h = x1-x0, y1-y0
+    line_h = box_h/len(lines)
+    stroke_ratio = style['strokeWidth']/max(1.0, style.get('lineHeight') or line_h)
+    stroke_fill = tuple(style['stroke'])
+
+    def measure(size):
+        font = ImageFont.truetype(font_file, size, index=index)
+        sw = int(round(size*min(stroke_ratio, 0.25)))
+        boxes = [font.getbbox(line, stroke_width=sw) for line in lines]
+        return font, sw, boxes, max(b[2]-b[0] for b in boxes)
+    size = int(line_h*0.95)
+    while size > 8:
+        font, sw, boxes, widest = measure(size)
+        if widest <= box_w:
+            break
+        size -= 2
+    font, sw, boxes, widest = measure(size)
+    pad = sw+4
+    layer = Image.new('RGBA', (box_w+2*pad, box_h+2*pad), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    for i, line in enumerate(lines):
+        bbox = boxes[i]
+        cy = pad+line_h*(i+0.5)
+        px = pad-bbox[0] if align == 'left' else pad+box_w/2-(bbox[0]+bbox[2])/2
+        kwargs = {'stroke_width': sw, 'stroke_fill': stroke_fill} if sw > 0 else {}
+        draw.text((px, cy-(bbox[1]+bbox[3])/2), line, font=font, fill=tuple(style['fill']), **kwargs)
+    if rotate:
+        layer = layer.rotate(rotate, expand=True, resample=Image.BICUBIC)
+    cx, cy = x0+box_w/2, y0+box_h/2
+    canvas.alpha_composite(layer, (int(round(cx-layer.width/2)), int(round(cy-layer.height/2))))
+
+
+def cover(image_bgr, width, height, focus=(0.5, 0.5), zoom=1.0):
+    """Fill width x height; focus (0..1, 0..1) picks which part of the photo stays in frame, zoom>1 moves closer."""
+    h, w = image_bgr.shape[:2]
+    scale = max(width/w, height/h)*max(1.0, float(zoom))
+    resized = cv2.resize(image_bgr, (int(np.ceil(w*scale)), int(np.ceil(h*scale))), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
+    fx, fy = [min(1.0, max(0.0, float(v))) for v in focus]
+    top, left = int(round((resized.shape[0]-height)*fy)), int(round((resized.shape[1]-width)*fx))
+    return resized[top:top+height, left:left+width]
+
+
+# ---------- decor: lift small doodles into sprites, keep them or re-scatter them ----------
+
+def find_sprites(img_bgr, source, keep_out, min_area=30, max_area=6000, max_side=220):
+    """Thin doodles (sparks, snowflakes, flames) differ from the smooth backdrop; return [(x, y, rgba_array)]."""
+    h, w = img_bgr.shape[:2]
+    x0, y0, x1, y1 = source
+    backdrop = cv2.medianBlur(img_bgr, 41)     # strokes thinner than ~20 px vanish, so this is the paper without them
+    lab = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB).astype('float32')
+    diff = np.linalg.norm(lab-cv2.cvtColor(backdrop, cv2.COLOR_BGR2LAB).astype('float32'), axis=2)
+    region = np.zeros((h, w), bool)
+    region[y0:y1, x0:x1] = True
+    blocked = cv2.dilate(keep_out, np.ones((9, 9), np.uint8)) > 0
+    found = (diff > 24) & region & ~blocked
+    found = cv2.morphologyEx(found.astype('uint8'), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(cv2.dilate(found, np.ones((7, 7), np.uint8)))
+    alpha_all = np.clip((diff-16)/22, 0, 1)*(found > 0)
+    sprites = []
+    for i in range(1, count):
+        x, y, cw, ch, area = stats[i]
+        if area < min_area or area > max_area or max(cw, ch) > max_side:
+            continue
+        pad = 3
+        ax0, ay0, ax1, ay1 = max(0, x-pad), max(0, y-pad), min(w, x+cw+pad), min(h, y+ch+pad)
+        a = alpha_all[ay0:ay1, ax0:ax1].astype('float32')
+        a = cv2.GaussianBlur(a, (0, 0), 0.8)
+        color = img_bgr[ay0:ay1, ax0:ax1].astype('float32')
+        base = backdrop[ay0:ay1, ax0:ax1].astype('float32')
+        safe = np.maximum(a[..., None], 0.25)
+        color = np.clip((color-(1-a[..., None])*base)/safe, 0, 255)       # remove the old backdrop from soft edges
+        sprites.append((ax0, ay0, np.dstack([color[..., ::-1], a*255]).astype('uint8')))
+    return sprites
+
+
+def place_decor(canvas, sprites, item, avoid, rng):
+    """keep: paste where they were. scatter: re-place the same sprites at random in item['area'], away from `avoid`."""
+    w, h = canvas.size
+    if item.get('mode', 'keep') == 'keep':
+        for x, y, rgba in sprites:
+            canvas.alpha_composite(Image.fromarray(rgba, 'RGBA'), (int(x), int(y)))
+        return len(sprites)
+    ax0, ay0, ax1, ay1 = clamp_box(item['area'], w, h)
+    lo, hi = item.get('scale', [0.8, 1.25])
+    r0, r1 = item.get('rotate', [-25, 25])
+    placed, boxes = 0, []
+    for _ in range(int(item.get('count', len(sprites)))):
+        for _attempt in range(30):
+            _, _, rgba = sprites[rng.integers(len(sprites))]
+            image = Image.fromarray(rgba, 'RGBA')
+            factor = rng.uniform(lo, hi)
+            image = image.resize((max(2, int(image.width*factor)), max(2, int(image.height*factor))), Image.LANCZOS)
+            image = image.rotate(rng.uniform(r0, r1), expand=True, resample=Image.BICUBIC)
+            if ax1-ax0 <= image.width or ay1-ay0 <= image.height:
+                continue
+            x = int(rng.integers(ax0, ax1-image.width))
+            y = int(rng.integers(ay0, ay1-image.height))
+            spot = (x-6, y-6, x+image.width+6, y+image.height+6)
+            if avoid[max(0, spot[1]):spot[3], max(0, spot[0]):spot[2]].any():
+                continue
+            if any(not (spot[2] < b[0] or spot[0] > b[2] or spot[3] < b[1] or spot[1] > b[3]) for b in boxes):
+                continue
+            canvas.alpha_composite(image, (x, y))
+            boxes.append(spot)
+            placed += 1
+            break
+    return placed
+
+
+# ---------- outline: redraw a sticker edge from a (new) subject shape ----------
+
+def parse_color(value):
+    if isinstance(value, str) and value.startswith('#') and len(value) == 7:
+        return tuple(int(value[i:i+2], 16) for i in (1, 3, 5))
+    if isinstance(value, (list, tuple)) and len(value) == 3:
+        return tuple(int(v) for v in value)
+    raise ManifestError('Colours are "#rrggbb" or [r, g, b]')
+
+
+def add_outline(base_bgr, mask, width=7, color='#ffffff', inner=None):
+    """White sticker ring around the mask plus an optional thin inner line. Follows whatever shape the mask has."""
+    ring = (cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2*width+1, 2*width+1))) > 0) & (mask == 0)
+    out = base_bgr.astype('float32')
+    soft = cv2.GaussianBlur(ring.astype('float32'), (0, 0), 0.9)[..., None]
+    out = out*(1-soft)+np.array(parse_color(color)[::-1], 'float32')*soft
+    if inner:
+        offset, line = int(inner.get('offset', 4)), int(inner.get('width', 2))
+        edge = (cv2.erode(mask, np.ones((2*offset+1,)*2, np.uint8)) > 0) & ~(cv2.erode(mask, np.ones((2*(offset+line)+1,)*2, np.uint8)) > 0)
+        # the line sits inside the shape, so it must be drawn on top of the subject pixels
+        soft2 = cv2.GaussianBlur(edge.astype('float32'), (0, 0), 0.7)[..., None]
+        out = out*(1-soft2)+np.array(parse_color(inner.get('color', '#d9534f'))[::-1], 'float32')*soft2
+    return out.clip(0, 255).astype('uint8')
+
+
+# ---------- photos: swap an irregular (torn-paper) photo area, keep the paper edge ----------
+
+def sample_color(img_bgr, point, radius=4):
+    x, y = [int(v) for v in point]
+    patch = img_bgr[max(0, y-radius):y+radius+1, max(0, x-radius):x+radius+1]
+    return np.median(patch.reshape(-1, 3), axis=0)
+
+
+def photo_mask(img_bgr, polygon, paper_bgr, band=14, tolerance=30):
+    """Rough polygon from the host AI -> exact photo area: the inside stays, and in a band around the outline
+    anything that looks like the paper (torn white edge included) is left alone."""
+    h, w = img_bgr.shape[:2]
+    inside = np.zeros((h, w), np.uint8)
+    cv2.fillPoly(inside, [np.array(polygon, np.int32)], 255)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2*band+1, 2*band+1))
+    core, outer = cv2.erode(inside, kernel), cv2.dilate(inside, kernel)
+    lab = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB).astype('float32')
+    paper_lab = cv2.cvtColor(np.uint8([[paper_bgr]]), cv2.COLOR_BGR2LAB).astype('float32')[0, 0]
+    paperish = np.linalg.norm(lab-paper_lab, axis=2) < tolerance
+    final = np.where((core > 0) | ((outer > 0) & (core == 0) & ~paperish), 255, 0).astype('uint8')
+    final = cv2.morphologyEx(final, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    final = cv2.morphologyEx(final, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(final)
+    if count > 1:
+        final = np.where(labels == 1+int(np.argmax(stats[1:, 4])), 255, 0).astype('uint8')
+    return final
+
+
+def replace_photo(base_bgr, item, paper_bgr):
+    h, w = base_bgr.shape[:2]
+    polygon = [[int(min(w-1, max(0, p[0]))), int(min(h-1, max(0, p[1])))] for p in item['polygon']]
+    if len(polygon) < 3:
+        raise ManifestError('A photo polygon needs at least 3 points')
+    new = cv2.imread(str(Path(item['image']).expanduser()))
+    if new is None:
+        raise ManifestError(f"Cannot read photo {item['image']}")
+    mask = photo_mask(base_bgr, polygon, paper_bgr)
+    ys, xs = np.where(mask > 0)
+    if len(xs) == 0:
+        raise ManifestError('Photo polygon covers nothing; check its points')
+    x0, y0, x1, y1 = xs.min(), ys.min(), xs.max()+1, ys.max()+1
+    fitted = np.zeros_like(base_bgr)
+    fitted[y0:y1, x0:x1] = cover(new, x1-x0, y1-y0, item.get('focus', (0.5, 0.5)), item.get('zoom', 1.0))
+    alpha = cv2.GaussianBlur(mask.astype('float32')/255, (0, 0), 0.8)[..., None]
+    return (base_bgr*(1-alpha)+fitted*alpha).astype('uint8'), float((mask > 0).mean())
+
+
+# ---------- the whole job ----------
+
+def recompose(source_path, manifest, data_dir, find_font):
+    """Returns (png_bytes, report). manifest keys: subjects, texts, background, decor, outline."""
+    img = cv2.imread(str(source_path))
+    if img is None:
+        raise ManifestError('Cannot read the poster image')
+    h, w = img.shape[:2]
+    warnings, report = [], {'subjects': [], 'texts': []}
+    subjects = manifest.get('subjects') or []
+    texts = manifest.get('texts') or []
+    decor = manifest.get('decor') or []
+    photos = manifest.get('photos') or []
+    background = manifest.get('background')
+    if not (subjects or texts or background or photos):
+        raise ManifestError('Give at least one of: subjects, texts, photos, background')
+    if background and not subjects:
+        raise ManifestError('Replacing the background needs subjects to keep: give a box for each')
+
+    mask = None
+    if subjects:
+        prior = None
+        if any(s.get('mode') not in ('rect', 'color', 'paper') for s in subjects):
+            try:
+                prior = saliency(img, ensure_model(data_dir))
+            except Exception as error:  # no onnxruntime, offline, bad checksum: degrade, do not fail
+                warnings.append(f'Saliency model unavailable ({type(error).__name__}: {error}); '
+                                'using box-only cut-out, edges will be rougher. Add the model file to enable it.')
+        paper_color = sample_color(img, manifest['paper']) if manifest.get('paper') else None
+        mask = extract_subjects(img, subjects, prior, paper=paper_color)
+        report['subjects'] = [{'box': s['box'], 'mode': s.get('mode', 'auto')} for s in subjects]
+        report['subjectArea'] = round(float((mask > 0).mean()), 3)
+        if report['subjectArea'] < 0.01:
+            warnings.append('Cut-out is almost empty; check the subject boxes')
+
+    styles = []
+    for item in texts:
+        item = {**(manifest.get('textDefaults') or {}), **item}
+        box = clamp_box(item['box'], w, h)
+        style_box = clamp_box(item['styleBox'], w, h) if item.get('styleBox') else box
+        style = measure_text_style(img, style_box)
+        style['eraseMask'] = style['mask'] if style_box == box else measure_text_style(img, box)['mask']
+        if item.get('fill'):
+            style['fill'] = list(parse_color(item['fill']))
+        if item.get('stroke') in (0, 'none', False):
+            style['strokeWidth'] = 0
+        elif item.get('stroke'):
+            style['stroke'] = list(parse_color(item['stroke']))
+        if item.get('strokeWidth') is not None:
+            style['strokeWidth'] = float(item['strokeWidth'])
+        font_spec = item.get('font') or manifest.get('font') or {}
+        style['font'] = (font_spec.get('family', 'Noto Sans CJK SC'), int(font_spec.get('weight', 900)))
+        style['align'], style['rotate'] = item.get('align', 'center'), float(item.get('rotate', 0))
+        place = clamp_box(item['place'], w, h) if item.get('place') else box
+        styles.append((place, item['text'], style))
+        report['texts'].append({'box': list(box), 'styleBox': list(style_box), 'place': list(place), 'text': item['text'],
+                                'fill': style['fill'], 'stroke': style['stroke'], 'strokeWidth': style['strokeWidth']})
+
+    if background:
+        spec = background if isinstance(background, dict) else {'path': background}
+        scene = cv2.imread(str(Path(spec['path']).expanduser()))
+        if scene is None:
+            raise ManifestError('Cannot read the background image')
+        base = cover(scene, w, h, spec.get('focus', (0.5, 0.5)), spec.get('zoom', 1.0))
+    else:
+        base = img.copy()
+    clean = img.copy()                           # the poster without its old lettering: subjects are taken from here
+    for _, _, style in styles:
+        clean = erase(clean, style['eraseMask'])
+    if not background:
+        base = clean.copy()
+    if photos:
+        paper = sample_color(img, manifest['paper']) if manifest.get('paper') else np.array([235, 225, 205], 'float32')
+        report['photos'] = []
+        for item in photos:
+            base, covered = replace_photo(base, item, paper)
+            report['photos'].append({'image': Path(item['image']).name, 'area': round(covered, 3)})
+
+    old_text = np.zeros((h, w), np.uint8)
+    for _, _, style in styles:
+        old_text = cv2.bitwise_or(old_text, style['eraseMask'])
+    keep_out = old_text if mask is None else cv2.bitwise_or(old_text, mask)
+    canvas = Image.fromarray(cv2.cvtColor(base, cv2.COLOR_BGR2RGB)).convert('RGBA')
+
+    # decor goes under the subjects so a spark never sits on a face
+    avoid = np.zeros((h, w), np.uint8)
+    for place, _, _ in styles:
+        avoid[place[1]:place[3], place[0]:place[2]] = 1
+    if mask is not None:
+        avoid = cv2.bitwise_or(avoid, (cv2.dilate(mask, np.ones((9, 9), np.uint8)) > 0).astype('uint8'))
+    rng = np.random.default_rng(int(manifest.get('seed', 7)))
+    report['decor'] = []
+    for item in decor:
+        sprites = find_sprites(img, clamp_box(item['source'], w, h), keep_out)
+        if not sprites:
+            warnings.append('Decor: nothing found inside the source box')
+            continue
+        report['decor'].append({'found': len(sprites), 'placed': place_decor(canvas, sprites, item, avoid, rng), 'mode': item.get('mode', 'keep')})
+
+    if mask is not None:
+        arr = cv2.cvtColor(np.array(canvas.convert('RGB')), cv2.COLOR_RGB2BGR)
+        alpha = soft_alpha(mask)[..., None]
+        arr = (arr*(1-alpha)+clean*alpha).astype('uint8')
+        outline = manifest.get('outline')
+        if outline:
+            arr = add_outline(arr, mask, int(outline.get('width', 7)), outline.get('color', '#ffffff'), outline.get('inner'))
+        canvas = Image.fromarray(cv2.cvtColor(arr, cv2.COLOR_BGR2RGB)).convert('RGBA')
+
+    if styles:
+        fonts = {}
+        for place, text, style in styles:
+            if style['font'] not in fonts:
+                fonts[style['font']] = find_font(style['font'][0], style['font'][1], True)
+            font = fonts[style['font']]
+            if not font:
+                raise ManifestError('No CJK-capable font found; set HOOIMGEDIT_FONTS')
+            draw_text(canvas, place, text, style, font[0], font[1], style['align'], style['rotate'])
+    out = io.BytesIO()
+    canvas.convert('RGB').save(out, format='PNG')
+    return out.getvalue(), {**report, 'warnings': warnings}
+
+
+# ---------- the same manifest, but as layers for the browser editor ----------
+
+def _data_url(bgr_or_rgba):
+    ok, buf = cv2.imencode('.png', bgr_or_rgba)
+    return 'data:image/png;base64,' + base64.b64encode(buf.tobytes()).decode()
+
+
+def _hex(rgb):
+    return '#%02x%02x%02x' % tuple(int(max(0, min(255, round(v)))) for v in rgb)
+
+
+def ocr_box(img_bgr, box):
+    """Read the wording inside one box with the local OCR, so the AI only has to give the box."""
+    import re
+    try:
+        import pytesseract
+        x0, y0, x1, y1 = box
+        crop = cv2.copyMakeBorder(img_bgr[y0:y1, x0:x1], 8, 8, 8, 8, cv2.BORDER_REPLICATE)
+        crop = cv2.resize(crop, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+        text = pytesseract.image_to_string(crop, lang='chi_sim+eng', config='--psm 7').strip()
+    except Exception:
+        return ''
+    cjk = r'[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]'
+    return re.sub(rf'(?<={cjk}) +(?={cjk})', '', text)
+
+
+def build_layers(source_path, manifest, data_dir, find_font):
+    """Turn a manifest into an editable layer document instead of a finished PNG.
+
+    texts  -> text layers you can retype in the browser (wording in the manifest is the CURRENT wording)
+    photos -> photo frames you can drop a new picture on; stickers, tags and torn edges stay on top because
+              `subjects` are cut out of each frame's mask
+    No model call happens here or while editing."""
+    img = cv2.imread(str(source_path))
+    if img is None:
+        raise ManifestError('Cannot read the poster image')
+    h, w = img.shape[:2]
+    paper = sample_color(img, manifest['paper']) if manifest.get('paper') else np.array([235, 225, 205], 'float32')
+    subjects = manifest.get('subjects') or []
+    keep = np.zeros((h, w), np.uint8)
+    if subjects:
+        keep = extract_subjects(img, subjects, None, paper=sample_color(img, manifest['paper']) if manifest.get('paper') else None)
+    layers, frames = [], []
+    for index, item in enumerate(manifest.get('texts') or []):
+        item = {**(manifest.get('textDefaults') or {}), **item}
+        box = clamp_box(item['box'], w, h)
+        style = measure_text_style(img, clamp_box(item['styleBox'], w, h) if item.get('styleBox') else box)
+        fill = list(parse_color(item['fill'])) if item.get('fill') else style['fill']
+        spec = item.get('font') or manifest.get('font') or {}
+        family, weight = spec.get('family', 'Noto Sans CJK SC'), int(spec.get('weight', 700))
+        font_file = find_font(family, weight, True)
+        x0, y0, x1, y1 = box
+        if not item.get('text'):
+            item = {**item, 'text': ocr_box(img, box) or '…'}
+        lines = item['text'].split('\n')
+        size = int((y1-y0)/len(lines)*0.95)
+        while font_file and size > 8:
+            f = ImageFont.truetype(font_file[0], size, index=font_file[1])
+            if max(f.getbbox(t)[2]-f.getbbox(t)[0] for t in lines) <= (x1-x0)*0.93:
+                break
+            size -= 2
+        eraser = style['mask']
+        clean = erase(img, eraser)
+        pad = 6
+        px0, py0, px1, py1 = max(0, x0-pad), max(0, y0-pad), min(w, x1+pad), min(h, y1+pad)
+        layers.append({
+            'id': f't{index}', 'type': 'text', 'x': x0, 'y': y0, 'w': x1-x0, 'h': y1-y0,
+            'px': px0, 'py': py0, 'pw': px1-px0, 'ph': py1-py0, 'text': item['text'], 'fs': size, 'font': family,
+            'weight': weight, 'color': _hex(fill[::-1]) if item.get('fill') is None and False else _hex(fill),
+            'align': item.get('align', 'center'), 'lineHeight': 1.2, 'letterSpacing': 0, 'rotation': -float(item.get('rotate', 0)),
+            'changed': False, 'editable': True, 'patch': _data_url(clean[py0:py1, px0:px1]), 'patchStatus': 'unverified',
+            'origin': 'host-model-manifest', 'patchMethod': 'measured-backdrop-inpaint'})
+        layers[-1]['originalColor'] = layers[-1]['color']
+    for index, item in enumerate(manifest.get('photos') or []):
+        polygon = [[int(min(w-1, max(0, p[0]))), int(min(h-1, max(0, p[1])))] for p in item['polygon']]
+        mask = cv2.bitwise_and(photo_mask(img, polygon, paper, band=int(item.get('band', 14))), cv2.bitwise_not(keep))
+        ys, xs = np.where(mask > 0)
+        if len(xs) == 0:
+            raise ManifestError('Photo polygon covers nothing; check its points')
+        x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max())+1, int(ys.max())+1
+        alpha = cv2.GaussianBlur(mask[y0:y1, x0:x1], (0, 0), 0.8)
+        rgba = np.dstack([np.full_like(alpha, 255)]*3 + [alpha])
+        frame = {'id': f'image-{index}', 'x': x0, 'y': y0, 'w': x1-x0, 'h': y1-y0, 'px': x0, 'py': y0, 'pw': x1-x0, 'ph': y1-y0,
+                 'source': _data_url(img[y0:y1, x0:x1]), 'alphaMask': _data_url(rgba), 'changed': False,
+                 'mask': 'polygon', 'origin': 'host-model-manifest', 'rotation': 0}
+        if item.get('image'):          # optional: arrive with the new picture already in
+            new = cv2.imread(str(Path(item['image']).expanduser()))
+            if new is None:
+                raise ManifestError(f"Cannot read photo {item['image']}")
+            frame.update(source=_data_url(cover(new, x1-x0, y1-y0, item.get('focus', (0.5, 0.5)), item.get('zoom', 1.0))), changed=True)
+        frames.append(frame)
+    if not (layers or frames):
+        raise ManifestError('Give texts and/or photos')
+    return {'schemaVersion': '0.5', 'width': w, 'height': h, 'source': _data_url(img), 'status': 'needs_review',
+            'warnings': ['Layers came from a host-model manifest; review before publishing.'], 'layers': layers,
+            'imageFrames': frames, 'originalPalette': list(dict.fromkeys(l['color'] for l in layers))}

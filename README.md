@@ -69,23 +69,22 @@ Measured cost of one hard job (swap the background and title of a stylised poste
 
 ## Install
 
-It is a skill: one folder with a `SKILL.md`, and the code it runs.
+It is a skill: one self-contained folder (`skills/hooimgedit/`) with a `SKILL.md` and the code it runs. Pick the line that matches where you use AI:
 
-**Claude Code / Claude desktop (Code tab):**
+**Coding agents (Claude Code, Codex, Cursor, Copilot, Gemini CLI and more): one command**
 ```bash
-git clone https://github.com/bakerstreethi/hooimgedit.git ~/.claude/skills/hooimgedit
+npx skills add bakerstreethi/hooimgedit
 ```
+or, with the GitHub CLI: `gh skill install bakerstreethi/hooimgedit`. Both copy the skill into the right folder for your agent. *(These are the standard installers of the open Agent Skills ecosystem; we have not yet run them against this repository ourselves, so tell us if one fails.)*
 
-**Codex and other agents that read skills:**
-```bash
-git clone https://github.com/bakerstreethi/hooimgedit.git ~/.agents/skills/hooimgedit
-```
+**Claude.ai and ChatGPT (web, iPhone, Android): upload once**
+Download [`dist/hooimgedit-skill.zip`](https://github.com/bakerstreethi/hooimgedit/raw/main/dist/hooimgedit-skill.zip) and upload it in the skills settings (ChatGPT: Plugins, Skills). Updating means uploading the new zip.
 
-**Claude.ai, ChatGPT (web, iPhone, Android):** upload [`dist/hooimgedit-skill.zip`](dist/hooimgedit-skill.zip) in the skills settings. This is the **lean build**: pure Python, no web server, no network, no subprocess, so it is easy for a host to approve. It builds the editor page (`page`) or a PNG (`recompose`) from the positions your AI writes; the automatic text recognition (`edit`) is only in the `git clone` version. Rebuild it with `python3 scripts/build_skill.py`.
+**A `git clone` alone is not an install.** It only copies files; an assistant sees them only if they sit in the folder it reads skills from, and a chat sandbox forgets them when the conversation ends.
 
-**Any other assistant that can run Python:** give it this repository address and say *"Read SKILL.md in this repository and follow it."*
+This is the **lean build**: pure Python, no web server, no network, no subprocess, so a host can approve it. It builds the editor page (`page`) or a PNG (`recompose`) from the positions your AI writes. The automatic text recognition (`edit`, needs Tesseract) is in the full package: `pip install .` then `hooimgedit edit`; its instructions are in [docs/SKILL-full.md](docs/SKILL-full.md).
 
-Then send a poster and just say what you want ("change 2024 to 2026", "edit this poster"). The skill is chosen automatically; if your assistant does not pick it, add "use HooImgEdit". The skill needs Python with numpy, opencv-python-headless, Pillow, pytesseract and pandas (the launcher tells the AI what to install if something is missing). Tesseract with English and Chinese data is needed only for automatic text recognition.
+Then send a picture and just say what you want ("change 2024 to 2026", "edit this poster"). The skill is chosen automatically; if your assistant does not pick it, add "use HooImgEdit". It needs Python with numpy, opencv-python-headless and Pillow; if one is missing, the launcher tells the AI the `pip install` line. Rebuild the folder and the zip with `python3 scripts/build_skill.py`.
 
 ## How it works
 
@@ -187,23 +186,22 @@ HooImgEdit 反过来做：AI **只看一遍海报**，说出文字和照片在�
 
 ### 安装
 
-它是一个 skill：一个带 `SKILL.md` 的文件夹，连同它运行的代码。
+它是一个 skill：一个自包含的文件夹（`skills/hooimgedit/`），里面有 `SKILL.md` 和它运行的代码。按你用 AI 的地方选一行：
 
-**Claude Code / Claude 桌面版（Code 标签页）：**
+**编程类助手（Claude Code、Codex、Cursor、Copilot、Gemini CLI 等）：一条命令**
 ```bash
-git clone https://github.com/bakerstreethi/hooimgedit.git ~/.claude/skills/hooimgedit
+npx skills add bakerstreethi/hooimgedit
 ```
+或用 GitHub CLI：`gh skill install bakerstreethi/hooimgedit`。两者都会把 skill 放进你的助手读取的文件夹。*（这是开放 Agent Skills 生态的标准安装器；我们还没有亲自对这个仓库跑过，如果失败请告诉我们。）*
 
-**Codex 及其他支持 skill 的助手：**
-```bash
-git clone https://github.com/bakerstreethi/hooimgedit.git ~/.agents/skills/hooimgedit
-```
+**Claude.ai、ChatGPT（网页、iPhone、Android）：上传一次**
+下载 [`dist/hooimgedit-skill.zip`](https://github.com/bakerstreethi/hooimgedit/raw/main/dist/hooimgedit-skill.zip)，在 skill 设置里上传（ChatGPT：Plugins → Skills）。更新就是再传新的 zip。
 
-**Claude.ai、ChatGPT（网页、iPhone、Android）：** 在 skill 设置里上传 [`dist/hooimgedit-skill.zip`](dist/hooimgedit-skill.zip)。这是**精简版**：纯 Python，没有网页服务、不联网、不起子进程，平台更容易放行。它根据 AI 给出的位置生成编辑页（`page`）或 PNG（`recompose`）；自动文字识别（`edit`）只在 `git clone` 的完整版里。重新打包：`python3 scripts/build_skill.py`。
+**只 `git clone` 不算安装。** 它只是复制文件；助手只有在文件放进它读取 skill 的文件夹时才看得到，而对话沙盒在对话结束后就会忘掉。
 
-**其他能运行 Python 的助手：** 把本仓库地址发给它，说"读取这个仓库里的 SKILL.md 并照做"。
+这是**精简版**：纯 Python，没有网页服务、不联网、不起子进程，平台更容易放行。它根据 AI 给出的位置生成编辑页（`page`）或 PNG（`recompose`）。自动文字识别（`edit`，需要 Tesseract）在完整包里：`pip install .` 后用 `hooimgedit edit`，说明见 [docs/SKILL-full.md](docs/SKILL-full.md)。
 
-然后发一张海报，直接说需求就行（"把 2024 改成 2026"、"我要编辑这张海报"）。skill 会被自动选中；如果助手没选，再加一句"用 HooImgEdit"。需要 Python 和 numpy、opencv-python-headless、Pillow、pytesseract、pandas（缺什么，启动脚本会告诉 AI 怎么装）。自动识别文字才需要装带中英文数据的 Tesseract。
+然后发一张图，直接说需求（"把 2024 改成 2026"、"我要编辑这张海报"）。skill 会被自动选中；没选就加一句"用 HooImgEdit"。需要 Python 和 numpy、opencv-python-headless、Pillow；缺什么，启动脚本会告诉 AI 要装什么。重新生成文件夹和 zip：`python3 scripts/build_skill.py`。
 
 ### 原理
 

@@ -82,6 +82,11 @@ def main():
     site = ROOT/'docs'/'editor'
     site.mkdir(parents=True, exist_ok=True)
     (site/'index.html').write_text(standalone_html(None), encoding='utf-8')
+    # the folder agents install from the repository (npx skills add / gh skill install): a self-contained copy of the lean skill
+    installable = ROOT/'skills'/'hooimgedit'
+    if installable.exists():
+        shutil.rmtree(installable)
+    shutil.copytree(OUT, installable)
     zip_path = ROOT/'dist'/'hooimgedit-skill.zip'
     zip_path.parent.mkdir(exist_ok=True)
     zip_path.unlink(missing_ok=True)

@@ -8,7 +8,7 @@
 HooImgEdit 提供本地文字识别、可编辑图层候选、Inline 编辑、图位替换和 PNG
 导出，并可通过 MCP 被 AI 助手调用。
 
-[English](../README.md) · [Skill](../SKILL.md) ·
+[English](../README.md) · [Skill](../skills/hooimgedit/SKILL.md) ·
 [实际验收记录](verification.json)
 
 ![双语本地编辑器与自动识别的原创示例](editor.png)

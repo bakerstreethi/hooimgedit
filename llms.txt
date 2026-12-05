@@ -5,7 +5,7 @@
 Use it when a user wants to fix a typo, change a price or date, translate text, swap a photo, or edit a poster by hand in a click-to-type page.
 
 - [README](README.md): install (Claude Code, Codex, Claude.ai skill upload), examples, FAQ, limits
-- [SKILL.md](SKILL.md): the instructions an assistant follows
+- [skills/hooimgedit/SKILL.md](skills/hooimgedit/SKILL.md): the instructions an assistant follows
 - [Fix text](docs/scenarios/fix-text.md): typo, price, date
 - [Translate a poster](docs/scenarios/translate-poster.md)
 - [Swap a photo](docs/scenarios/swap-photo.md)

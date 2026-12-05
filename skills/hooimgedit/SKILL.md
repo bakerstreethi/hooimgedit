@@ -1,0 +1,105 @@
+---
+name: hooimgedit
+description: Edit an image the person already has while keeping its real pixels: change a title, date or price, translate text, swap a photo, replace a background, put one image onto another, place a QR code or logo exactly as given. USE THIS whenever the person sends or mentions an existing image (uploaded, or generated earlier in this chat) and wants anything in it changed, replaced, added or combined, however it is phrased; they never need to name the skill or an editor ("改一下标题", "把第二张图做成背景", "放上我的二维码", "edit this", a bare "编辑"). Image generation redraws the whole picture and corrupts QR codes, logos, faces and lettering; this changes only what was asked and returns a finished PNG plus an editor link for further tweaks. If they say open the editor / 打开编辑器 / 我自己改, or ask to "edit" with no change named, it opens a click-to-edit editor instead. Not for drawing a new image, restyling or inventing content.
+---
+
+# HooImgEdit
+
+Edits the text and photos inside a finished raster poster. **You look at the picture once and write down where things are; the bundled Python script does every pixel step.** No image model runs, so one changed word never redraws (or garbles) the rest, and the person can keep editing in a page with no further AI use.
+
+Run from this skill's folder: `python3 hoo.py <command> ...`. It needs numpy, opencv-python-headless and Pillow (usually already installed). It reads only the files you name and writes only the output you name; it uses no network.
+
+## First decide: real pixels or new pixels?
+
+Ask one question before touching any image tool: **must something the person supplied survive exactly?** (a QR code, logo, face, product photo, screenshot, lettering they did not ask to change.)
+
+| The person wants | Use |
+|---|---|
+| A change to an image they supplied, nothing else altered | **This skill.** Do not hand the image to an image-generation tool |
+| Their real element (QR code, logo, photo) placed on something | **This skill**, pasted as-is; never redraw it, a regenerated QR code no longer scans |
+| A brand-new scene, a restyle, a different pose, objects that do not exist yet | The built-in image generator |
+| Both ("make a new beach scene and put my QR code on it") | Generate the scene WITHOUT the real element, then place the real one with this skill |
+
+When unsure, keep the real pixels: use this skill and say so in one line. Never silently regenerate a supplied image; if this skill cannot do the job, say what is missing and offer generation as an explicit choice.
+
+## Then decide what to hand back
+
+| What they said | Do | Return |
+|---|---|---|
+| A concrete change ("标题改成X", "date → 2026", "把第二张做背景", "放上我的二维码") | Apply it, only that | **The finished PNG in the chat, plus the editor link** (one line: "想继续微调可以在编辑器里改" / "keep tweaking in the editor") |
+| "Edit this" / "编辑这张图" / a bare "编辑", or "我自己改", "open the editor" | Split the whole picture into editable pieces | **The editor** (every text line and photo area), and say how many pieces are editable |
+| Unclear which of the two | Treat as the first row; never ask which tool or which route | Finished PNG + editor link |
+
+**"Edit this" with no image in the message still means an image you already have.** If the person says 修改图片 / 编辑 / 我要换一张 / edit it, with no new image attached and no change named, take the most recent image in this chat (the PNG you just returned, otherwise the one they sent) and open the editor on it. Do NOT answer "which image? what part?": the editor exists precisely so they can pick the part themselves. Only if there is no image anywhere in the chat, ask them to send one. A new image arriving with no words is the same request: open the editor on it.
+
+Never ask "do you want to use HooImgEdit?" or "which editor?". If you doubt which change they mean, ask about the change, not the tool.
+
+**One manifest feeds both outputs.** Write it once (new wording in each changed line's `text`, `"changed": true` on it), run `recompose` for the PNG, then `page` with the same manifest for the editor link. Send the PNG as a file in the chat, then `layers.json` and the page, and tell them the editor opens at https://bakerstreethi.github.io/hooimgedit/editor/ (choose `layers.json`).
+
+If the HooImgEdit connector tools (`open_poster_editor`) are also available and the person asked for the editor, using them is fine; the PNG-first rule still applies to concrete changes.
+
+## Pick the route
+
+| Output | Command |
+|---|---|
+| Finished PNG (the default for a concrete change: words, price, date, a swapped photo, a new background, a pasted QR code or logo) | **`recompose`** |
+| Editor page (a bare "edit", or the link that goes with every PNG) | **`page`**, same manifest |
+
+Do **not** use this to restyle, add new objects or make a new design.
+
+## Step 1: look once, write `manifest.json`
+
+Get the picture size (`python3 -c "from PIL import Image;print(Image.open('POSTER.png').size)"`), look at the poster, and write a manifest. Coordinates are pixels of the picture as you see it; boxes are `[x0,y0,x1,y1]`; rough is fine, tight is better.
+
+```json
+{"paper": [360, 200],
+ "texts": [
+   {"box": [65, 92, 391, 140],  "text": "TAKE THE",    "align": "left"},
+   {"box": [66, 172, 500, 216], "text": "SLOW ROUTE",  "align": "left"}],
+ "photos": [{"polygon": [[0,540],[180,560],[420,535],[720,470],[720,960],[0,960]], "image": "new-photo.jpg", "focus": [0.5, 0.5]}],
+ "subjects": [{"box": [585, 300, 662, 440], "mode": "paper"}]}
+```
+
+- `texts`: one entry per line. `box` is where the OLD lettering is; `text` is the wording that should appear (for `page`: the wording that should appear when the editor opens, the new wording if the person already gave it, otherwise the current wording). Always set `"align": "left"` for left-aligned lines, `"center"` for centred. Optional: `fill`, `rotate`, `font` `{"family": "...", "weight": 700}`, `styleBox` (a clean line to copy the look from), `place` (where the new text goes), `textDefaults`.
+- `photos`: a rough outline of each photo area (`"band": 0` for an exact shape such as a circle). End a polygon above any ribbon or label that overlaps it. For `recompose`, add `"image"` (a file path) to fill it.
+- To place a QR code, logo or other picture that must not be cropped, use a `photos` rectangle with the SAME width:height as that picture and `"band": 0`, so nothing is cut off and the picture is pasted, never redrawn. Keep the picture's own white margin (a QR code needs it); tested: a QR code pasted this way still scans.
+- `subjects`: boxes of stickers, tags or people that lie on a photo and must stay on top (`"mode": "paper"` for paper tags, with top-level `"paper": [x, y]` at one point of plain paper; `"color"` for thin green things such as trees; `"rect"` for things the cut-out misses).
+- Read the wording yourself; do not rely on OCR.
+- **Set `"changed": true` on every text line the person should be able to retype** (the lines they asked to change, and for a vague request the lines you list). Those lines open already erased and retyped, and show and accept typing even in chat previews that block scripts; lines without it stay as the original pixels until the person edits them in a browser.
+- **Be compact, not partial:** list every visible text line and photo area, but keep each entry minimal (box + wording; add `align`, `fill` only when needed). Skip pure decoration and system icons.
+
+## Step 2a: hand editing page
+
+```
+python3 hoo.py page POSTER.png manifest.json -o poster-editor.html --image-size W H
+```
+
+Writes ONE self-contained HTML file (`W H` = the size you saw). Show it in the chat: publish it as an artifact if you have an artifact tool, otherwise send the file. Also send `layers.json`. The most reliable way to edit on a phone: open https://bakerstreethi.github.io/hooimgedit/editor/ in the browser, tap the open-file button and choose `layers.json` (it is read in the browser, nothing is uploaded). Tell the person that photo swapping and PNG export need the file opened in a normal browser (chat previews often block page scripts), while the text lines can be typed right in the preview. Tell the person: tap a line to retype it, tap a photo area to choose a new picture, "Replace background" swaps the backdrop, export gives a PNG (long-press to save on a phone). Say how many text lines and photo areas are editable and what you left out.
+
+## Step 2b: finished PNG
+
+```
+python3 hoo.py recompose POSTER.png manifest.json -o POSTER-edited.png
+```
+
+Returns JSON with `output` (send that file) and `warnings` (pass them on in plain words). Never write over the original.
+
+For a new background behind people, add `"background": {"path": "scene.jpg", "focus": [0.9, 0.5]}` and a `subjects` box per person or object to keep; add `decor` (`{"source": [x0,y0,x1,y1], "mode": "keep"}`) to carry sparks or snowflakes over, and `outline` after swapping a person.
+
+## Always say which path you used
+
+The person cannot see the machinery, so name it in plain words, in the person's language:
+
+- **First line, before any command:** "用 HooImgEdit 处理（只改你要的地方，不重新生成图片）：<what you will change>，输出<成品图 / 编辑器>。" / "Using HooImgEdit (only the part you asked for changes, nothing is regenerated): <change>; I will return <a finished image / the editor>."
+- **Last lines, after the result:** one line "路径：HooImgEdit skill → <edit / recompose / page> → <PNG / 编辑器>", then the finished PNG as a file, then the editor link (or `layers.json` plus the editor page) so they can keep changing it.
+- If you did NOT use HooImgEdit (for example a new image was generated), say so in one line and why.
+
+## Check before handing over
+
+Open the output and compare it with the original: changed lines (position, weight, colour, overflow), no old glyph fragments, untouched areas unchanged. If something old remains (ground, a wall), add a small `exclude` box touching ONLY the leftover (a box overlapping a subject erases part of it). If a correction makes it worse, go back to the previous manifest. Say plainly that new lettering is close to, not identical with, the original font, and list anything still off.
+
+## Rules
+
+- Preserve untouched pixels; do not rewrite wording the person did not ask to change, and do not "fix" their spelling or translation in passing.
+- Do not paste image bytes into any call. Do not regenerate the image with a model unless asked.
+- If the script fails, report the error plainly.

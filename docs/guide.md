@@ -10,7 +10,7 @@ Local-first image-to-editable-layer tools for AI-generated posters: recognize
 text, adjust it inline, replace detected photo frames, and export a PNG without
 regenerating the whole poster for every change.
 
-[中文说明](../README.md) · [Skill](../SKILL.md) ·
+[中文说明](../README.md) · [Skill](../skills/hooimgedit/SKILL.md) ·
 [Architecture and limits](architecture.md) · [Verification](verification.json)
 
 > Experimental v0.1.0. A working local editor and stdio MCP tool, **not** a promise
