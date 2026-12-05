@@ -80,6 +80,16 @@ or, with the GitHub CLI: `gh skill install bakerstreethi/hooimgedit`. Both copy 
 **Claude.ai and ChatGPT (web, iPhone, Android): upload once**
 Download [`dist/hooimgedit-skill.zip`](https://github.com/bakerstreethi/hooimgedit/raw/main/dist/hooimgedit-skill.zip) and upload it in the skills settings (ChatGPT: Plugins, Skills). Updating means uploading the new zip.
 
+**Claude Code plugin marketplace**
+```
+/plugin marketplace add bakerstreethi/hooimgedit
+/plugin install hooimgedit@hooimgedit
+```
+
+**Manual, any agent that reads `SKILL.md`:** copy the folder `skills/hooimgedit/` into that agent's skills folder (for example `~/.claude/skills/`, `~/.codex/skills/`, `.agents/skills/` in a project). The format is the open [Agent Skills](https://agentskills.io) standard: a folder named like the skill, with `SKILL.md` (`name`, `description`) plus its files; nothing is specific to one vendor.
+
+**What we have actually run:** the skill folder copied to a fresh location and run with `python3 -I hoo.py recompose|page` (works); the front matter checked against the standard by a test on every change. **Not yet run by us:** `npx skills add`, `gh skill install`, the Claude Code marketplace, and uploads to Claude.ai / ChatGPT / Gemini. If one fails, send us the error text.
+
 **A `git clone` alone is not an install.** It only copies files; an assistant sees them only if they sit in the folder it reads skills from, and a chat sandbox forgets them when the conversation ends.
 
 This is the **lean build**: pure Python, no web server, no network, no subprocess, so a host can approve it. It builds the editor page (`page`) or a PNG (`recompose`) from the positions your AI writes. The automatic text recognition (`edit`, needs Tesseract) is in the full package: `pip install .` then `hooimgedit edit`; its instructions are in [docs/SKILL-full.md](docs/SKILL-full.md).
@@ -196,6 +206,16 @@ npx skills add bakerstreethi/hooimgedit
 
 **Claude.ai、ChatGPT（网页、iPhone、Android）：上传一次**
 下载 [`dist/hooimgedit-skill.zip`](https://github.com/bakerstreethi/hooimgedit/raw/main/dist/hooimgedit-skill.zip)，在 skill 设置里上传（ChatGPT：Plugins → Skills）。更新就是再传新的 zip。
+
+**Claude Code 插件市场**
+```
+/plugin marketplace add bakerstreethi/hooimgedit
+/plugin install hooimgedit@hooimgedit
+```
+
+**手动安装，任何读取 `SKILL.md` 的助手：** 把 `skills/hooimgedit/` 整个文件夹复制到该助手的 skills 目录（例如 `~/.claude/skills/`、`~/.codex/skills/`，或项目里的 `.agents/skills/`）。格式是开放的 [Agent Skills](https://agentskills.io) 标准：文件夹名等于 skill 名，里面有 `SKILL.md`（`name`、`description`）和它用到的文件，没有任何一家专有的东西。
+
+**我们实际验证过的：** 把 skill 文件夹复制到全新位置，用 `python3 -I hoo.py recompose|page` 运行（正常）；每次改动都有测试按标准检查 front matter。**我们还没亲自跑过：** `npx skills add`、`gh skill install`、Claude Code 市场，以及上传到 Claude.ai / ChatGPT / Gemini。哪个失败了，把报错发给我们。
 
 **只 `git clone` 不算安装。** 它只是复制文件；助手只有在文件放进它读取 skill 的文件夹时才看得到，而对话沙盒在对话结束后就会忘掉。
 

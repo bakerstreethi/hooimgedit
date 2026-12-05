@@ -11,11 +11,19 @@ description: >-
   an editor link for further tweaks. If they say open the editor / 打开编辑器 / 我自己改, or ask to "edit" with
   no change named, it opens a click-to-edit editor instead. Not for drawing a new image, restyling or
   inventing content.
+license: AGPL-3.0-or-later
+compatibility: Needs python3 with numpy, opencv-python-headless and Pillow. Runs offline; reads only the files it is given and writes only the output it is told to. Works in chat hosts with a code sandbox and in local coding agents.
+metadata:
+  author: bakerstreethi
+  version: "0.3"
+  repository: https://github.com/bakerstreethi/hooimgedit
 ---
 
 # HooImgEdit
 
 Edits the text and photos inside a finished raster poster. **You look at the picture once and write down where things are; the bundled Python script does every pixel step.** No image model runs, so one changed word never redraws (or garbles) the rest, and the person can keep editing in a page with no further AI use.
+
+**Where you are running decides how you hand files back.** In a chat host (Claude.ai, ChatGPT, Gemini and similar), attach the PNG and the editor page to your reply. In a local coding agent (Claude Code, Codex CLI, Cursor, Copilot, Gemini CLI and similar), write them next to the source image (`<name>.edited.png`, `<name>.editor.html`) and print the paths; open the page with the system browser only if asked. Everything else below is identical.
 
 Run from this skill's folder: `python3 hoo.py <command> ...`. It needs numpy, opencv-python-headless and Pillow (usually already installed). It reads only the files you name and writes only the output you name; it uses no network.
 

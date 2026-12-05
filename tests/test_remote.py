@@ -273,3 +273,10 @@ class SkillFrontmatterTest(unittest.TestCase):
             data = yaml.safe_load(front)
             self.assertEqual(data['name'], path.parent.name, path)
             self.assertTrue(0 < len(data['description']) <= 1024, path)
+            self.assertRegex(data['name'], r'^[a-z0-9]+(-[a-z0-9]+)*$')
+            self.assertLessEqual(len(data['name']), 64)
+            self.assertLessEqual(len(data.get('compatibility', '')), 500)
+            allowed = {'name', 'description', 'license', 'compatibility', 'metadata', 'allowed-tools'}
+            self.assertFalse(set(data) - allowed, path)
+            for value in (data.get('metadata') or {}).values():
+                self.assertIsInstance(value, str)   # spec: metadata maps strings to strings

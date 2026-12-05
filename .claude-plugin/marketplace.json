@@ -1,0 +1,11 @@
+{
+  "name": "hooimgedit",
+  "owner": { "name": "bakerstreethi" },
+  "plugins": [
+    {
+      "name": "hooimgedit",
+      "source": "./",
+      "description": "Edit text and photos inside an existing image or poster while keeping its real pixels."
+    }
+  ]
+}
