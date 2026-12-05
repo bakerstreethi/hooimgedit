@@ -1,15 +1,15 @@
 ---
 name: hooimgedit
 description: >-
-  Use this skill whenever the person has an image and wants to edit it: 编辑图片, 修改图片, 改图, 修改文字,
-  改标题, 换背景, 换人物, 换照片, 加二维码, 加logo, 翻译图片上的文字, "edit this image", "change the text",
-  "replace the background", "swap the person", "put my QR code on it". It applies to an uploaded image or one
-  generated earlier in this chat, and the person never has to name the skill. It changes only the parts they
-  name and keeps every other pixel (QR codes, logos, faces, lettering, layout) exactly as it was, because
-  regenerating the whole picture redraws and corrupts them. When a request mixes text edits with swapping a
-  person or background, use this skill for the whole job and never regenerate the full image. It returns a
-  finished PNG plus a link to a click-to-edit editor. If they only say "edit" or "打开编辑器", it opens the editor.
-  Do not use it to draw a brand-new image from nothing.
+  Use this skill when the conversation holds an existing picture (an upload, a screenshot, a poster, or an image
+  generated earlier in this chat) and the next step is to change something inside it while the rest stays as it is:
+  its wording, a title or price or date, a language, a photo or person in it, its background, or an added QR code or
+  logo. The person is working on a specific picture they already have, not asking for a new one. Choose it over the
+  built-in image generator whenever anything in the picture must survive exactly (QR codes, logos, faces, product
+  shots, lettering, layout), because regenerating redraws and corrupts those. This also holds when one request mixes
+  text changes with swapping a person or background: do the whole job here and never regenerate the full picture.
+  The result is a finished PNG plus a link to a click-to-edit editor. If the person just wants to open the picture to
+  adjust it themselves, open the editor directly. Not for creating a new image from nothing.
 license: AGPL-3.0-or-later
 compatibility: Needs python3 with numpy, opencv-python-headless and Pillow. Runs offline; reads only the files it is given and writes only the output it is told to. Works in chat hosts with a code sandbox and in local coding agents.
 metadata:
