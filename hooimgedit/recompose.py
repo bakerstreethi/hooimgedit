@@ -111,17 +111,36 @@ def color_cut(img_bgr, box, iters=6):
     return np.where((labels == cv2.GC_FGD) | (labels == cv2.GC_PR_FGD), 255, 0).astype('uint8')
 
 
-def extract_subjects(img_bgr, subjects, prior=None, iters=6):
+def paper_cut(img_bgr, box, paper_bgr, tolerance=30):
+    """Paper labels and tags: whatever in the box is paper-coloured, lettering holes filled, biggest piece only."""
+    h, w = img_bgr.shape[:2]
+    x0, y0, x1, y1 = box
+    lab = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB).astype('float32')
+    paper_lab = cv2.cvtColor(np.uint8([[paper_bgr]]), cv2.COLOR_BGR2LAB).astype('float32')[0, 0]
+    near = np.zeros((h, w), np.uint8)
+    near[y0:y1, x0:x1] = (np.linalg.norm(lab[y0:y1, x0:x1]-paper_lab, axis=2) < tolerance).astype('uint8')*255
+    near = cv2.morphologyEx(near, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (13, 13)))
+    contours, _ = cv2.findContours(near, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    out = np.zeros((h, w), np.uint8)
+    if contours:
+        cv2.drawContours(out, [max(contours, key=cv2.contourArea)], -1, 255, -1)       # filled: lettering holes included
+    return out
+
+
+def extract_subjects(img_bgr, subjects, prior=None, iters=6, paper=None):
     """subjects: [{'box': [...], 'mode': 'auto'|'rect'}]. 'rect' skips the prior (for things it misses, e.g. trees)."""
     h, w = img_bgr.shape[:2]
     prior = np.zeros((h, w), np.float32) if prior is None else prior
     labels = np.full((h, w), cv2.GC_BGD, np.uint8)
     hull = outline_hull(img_bgr)
-    rects, colors, seeded = [], [], False
+    rects, colors, papers, seeded = [], [], [], False
     for subject in subjects:
         box = clamp_box(subject['box'], w, h)
         if subject.get('mode') == 'color':
             colors.append(box)
+            continue
+        if subject.get('mode') == 'paper':
+            papers.append(box)
             continue
         if subject.get('mode') == 'rect' or prior.max() == 0:
             rects.append(box)
@@ -147,6 +166,8 @@ def extract_subjects(img_bgr, subjects, prior=None, iters=6):
         mask = cv2.bitwise_or(mask, rect_cut(img_bgr, box, iters))
     for box in colors:
         mask = cv2.bitwise_or(mask, color_cut(img_bgr, box, iters))
+    for box in papers:
+        mask = cv2.bitwise_or(mask, paper_cut(img_bgr, box, np.array([235, 225, 205], 'float32') if paper is None else paper))
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
     count, lab, stats, _ = cv2.connectedComponentsWithStats(mask)
     keep = np.zeros_like(mask)
@@ -428,13 +449,14 @@ def recompose(source_path, manifest, data_dir, find_font):
     mask = None
     if subjects:
         prior = None
-        if any(s.get('mode') not in ('rect', 'color') for s in subjects):
+        if any(s.get('mode') not in ('rect', 'color', 'paper') for s in subjects):
             try:
                 prior = saliency(img, ensure_model(data_dir))
             except Exception as error:  # no onnxruntime, offline, bad checksum: degrade, do not fail
                 warnings.append(f'Saliency model unavailable ({type(error).__name__}: {error}); '
                                 'using box-only cut-out, edges will be rougher. pip install onnxruntime to enable it.')
-        mask = extract_subjects(img, subjects, prior)
+        paper_color = sample_color(img, manifest['paper']) if manifest.get('paper') else None
+        mask = extract_subjects(img, subjects, prior, paper=paper_color)
         report['subjects'] = [{'box': s['box'], 'mode': s.get('mode', 'auto')} for s in subjects]
         report['subjectArea'] = round(float((mask > 0).mean()), 3)
         if report['subjectArea'] < 0.01:

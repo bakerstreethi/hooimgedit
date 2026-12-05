@@ -114,6 +114,16 @@ class Recompose(unittest.TestCase):
         dark = (out[20:100, 30:200].max(axis=2) < 60)
         self.assertGreater(dark.sum(), 50)                                  # the new dark lettering is there
 
+    def test_paper_label_on_a_photo_is_kept_whole(self):
+        img = np.full((200, 300, 3), (205, 225, 235), np.uint8)               # cream paper
+        img[:, 150:] = (60, 40, 30)                                           # dark photo on the right
+        cv2.rectangle(img, (170, 80), (280, 120), (205, 225, 235), -1)        # paper tag on the photo
+        cv2.putText(img, 'AB', (190, 110), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (20, 30, 90), 3)   # lettering on the tag
+        mask = recompose.extract_subjects(img, [{'box': [160, 70, 290, 130], 'mode': 'paper'}], None, paper=np.array([205, 225, 235], 'float32'))
+        self.assertGreater(mask[100, 175], 0)      # tag body
+        self.assertGreater(mask[100, 200], 0)      # lettering hole is filled, not cut out
+        self.assertEqual(mask[60, 175], 0)         # photo around it is not
+
     def test_manifest_errors_are_plain(self):
         with self.assertRaises(ValueError):
             self.run_it({})
