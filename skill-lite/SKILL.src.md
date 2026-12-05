@@ -8,8 +8,8 @@ description: >-
   built-in image generator whenever anything in the picture must survive exactly (QR codes, logos, faces, product
   shots, lettering, layout), because regenerating redraws and corrupts those. This also holds when one request mixes
   text changes with swapping a person or background: do the whole job here and never regenerate the full picture.
-  The result is a finished PNG plus a link to a click-to-edit editor. If the person just wants to open the picture to
-  adjust it themselves, open the editor directly. Not for creating a new image from nothing.
+  The result is a finished PNG plus a click-to-edit editor; when the person wants to adjust the picture themselves, or
+  has not said what to change, the editor comes first. Not for creating a new image from nothing.
 license: AGPL-3.0-or-later
 compatibility: Needs python3 with numpy, opencv-python-headless and Pillow. Runs offline; reads only the files it is given and writes only the output it is told to. Works in chat hosts with a code sandbox and in local coding agents.
 metadata:
@@ -41,28 +41,35 @@ Ask one question before touching any image tool: **must something the person sup
 
 When unsure, keep the real pixels: use this skill and say so in one line. Never silently regenerate a supplied image; if this skill cannot do the job, say what is missing and offer generation as an explicit choice.
 
-## Then decide what to hand back
+## Then decide what to hand back, and by which route
 
-| What they said | Do | Return |
-|---|---|---|
-| A concrete change ("标题改成X", "date → 2026", "把第二张做背景", "放上我的二维码") | Apply it, only that | **The finished PNG in the chat, plus the editor link** (one line: "想继续微调可以在编辑器里改" / "keep tweaking in the editor") |
-| "Edit this" / "编辑这张图" / a bare "编辑", or "我自己改", "open the editor" | Split the whole picture into editable pieces | **The editor** (every text line and photo area), and say how many pieces are editable |
-| Unclear which of the two | Treat as the first row; never ask which tool or which route | Finished PNG + editor link |
+Two things can come back, and you choose by **what the person will do next**, never by whether they named a tool:
 
-**"Edit this" with no image in the message still means an image you already have.** If the person says 修改图片 / 编辑 / 我要换一张 / edit it, with no new image attached and no change named, take the most recent image in this chat (the PNG you just returned, otherwise the one they sent) and open the editor on it. Do NOT answer "which image? what part?": the editor exists precisely so they can pick the part themselves. Only if there is no image anywhere in the chat, ask them to send one. A new image arriving with no words is the same request: open the editor on it.
+- **A finished PNG:** they want the result (a concrete change was named). Make it with the bundled script, so every untouched pixel stays real.
+- **An editor:** they will touch the picture themselves (adjust, choose the part, retype, drop in photos), or you cannot tell what they want changed. A change you already made also ends with an editor, so they can fine-tune.
 
-Never ask "do you want to use HooImgEdit?" or "which editor?". If you doubt which change they mean, ask about the change, not the tool.
+| Situation | Hand back |
+|---|---|
+| A concrete change ("标题改成X", "date → 2026", "把第二张做背景", "放上我的二维码") | The finished PNG, then the editor with the change already applied ("想继续微调可以在这里改") |
+| They want to adjust it themselves, a bare "edit" / "编辑" / "改一下", a new image with no words, or no change named | The editor, covering every text line and photo area; say how many pieces are editable |
+| You are unsure which of the two | Treat it as the first row. Never ask which tool or route; if the change is unclear, ask about the change |
 
-**One manifest feeds both outputs.** Write it once (new wording in each changed line's `text`, `"changed": true` on it), run `recompose` for the PNG, then `page` with the same manifest for the editor link. Send the PNG as a file in the chat, then `layers.json` and the page, and tell them the editor opens at https://bakerstreethi.github.io/hooimgedit/editor/ (choose `layers.json`).
+**How you deliver the editor** (pick the first that fits; the person never has to ask for it):
 
-If the HooImgEdit connector tools (`open_poster_editor`) are also available and the person asked for the editor, using them is fine; the PNG-first rule still applies to concrete changes.
+1. **The HooImgEdit connector tools are available (`open_poster_editor`):** call it and give the person the `editorUrl`. It is a live link that opens in any browser or on a phone, always the current editor, and it keeps their work. Pass the picture (`image`, `imageUrl` or an `uploadId`) so the layers are built at once. The picture is uploaded to the hosted service for this, which is why the link exists only when the person has connected it. You still make the PNG with the script when a concrete change was named.
+2. **No connector, but you can run the script:** run `page` with the same manifest and attach the single HTML file with the PNG. Say it opens in a browser by double-click.
+3. **Neither:** say what is missing in one line; if only the connector is available and no script, use route 1 for everything, with the change applied in the manifest, and tell them to press Export PNG for the file.
 
-## Pick the route
+**One manifest feeds every output.** Write it once (new wording in each changed line's `text`, `"changed": true` on it). `recompose` makes the PNG, `page` makes the file editor, and the same manifest goes to `open_poster_editor` as its `manifest`.
+
+**"Edit this" with no image in the message still means an image you already have.** If the person says 修改图片 / 编辑 / 我要换一张 / edit it, with no new image attached and no change named, take the most recent image in this chat (the PNG you just returned, otherwise the one they sent) and open the editor on it. Do NOT answer "which image? what part?": the editor exists so they can pick the part themselves. Only if there is no image anywhere in the chat, ask them to send one.
+
+Never ask "do you want to use HooImgEdit?", "which editor?" or "online or local?".
 
 | Output | Command |
 |---|---|
-| Finished PNG (the default for a concrete change: words, price, date, a swapped photo, a new background, a pasted QR code or logo) | **`recompose`** |
-| Editor page (a bare "edit", or the link that goes with every PNG) | **`page`**, same manifest |
+| Finished PNG (words, price, date, a swapped photo, a new background, a pasted QR code or logo) | `recompose` |
+| Editor as a file (route 2) | `page`, same manifest |
 
 Do **not** use this to restyle, add new objects or make a new design.
 
@@ -130,7 +137,7 @@ These keys work next to `elements` (or instead of it). Details that also apply t
 python3 hoo.py page POSTER.png manifest.json -o poster-editor.html --image-size W H
 ```
 
-Writes ONE self-contained HTML file (`W H` = the size you saw). Show it in the chat: publish it as an artifact if you have an artifact tool, otherwise send the file. Also send `layers.json`. The most reliable way to edit on a phone: open https://bakerstreethi.github.io/hooimgedit/editor/ in the browser, tap the open-file button and choose `layers.json` (it is read in the browser, nothing is uploaded). Tell the person that photo swapping and PNG export need the file opened in a normal browser (chat previews often block page scripts), while the text lines can be typed right in the preview. Tell the person: tap a line to retype it, tap a photo area to choose a new picture, "Replace background" swaps the backdrop, export gives a PNG (long-press to save on a phone). Say how many text lines and photo areas are editable and what you left out.
+Writes ONE self-contained HTML file (`W H` = the size you saw). Show it in the chat: publish it as an artifact if you have an artifact tool, otherwise send the file. Also send `layers.json`. The page needs no network; to edit on a phone, save the file and open it in the browser. Tell the person that photo swapping and PNG export need the file opened in a normal browser (chat previews often block page scripts), while the text lines can be typed right in the preview. Tell the person: tap a line to retype it, tap a photo area to choose a new picture, "Replace background" swaps the backdrop, export gives a PNG (long-press to save on a phone). Say how many text lines and photo areas are editable and what you left out.
 
 ## Step 2b: finished PNG
 
