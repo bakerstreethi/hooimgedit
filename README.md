@@ -129,6 +129,7 @@ More: [docs/architecture.md](docs/architecture.md) · [reference](docs/guide.md)
 - Experimental (v0.1). Not lossless recovery of the original design file; always look at the result.
 - OCR can miss small text or split a line; the AI can give the lines instead (route B).
 - Busy photo backgrounds can leave faint ghosts after the old text is removed.
+- Stylised lettering (hand-drawn, thick outlines, shadows, 3-D) cannot be replaced by plain text: the old letters leave ghosts and the typeface does not match. The skill now tells you when a line is like that; changing the words needs a newly drawn lettering piece (an image model, for that piece only), which the skill then places.
 - The AI writes the coordinates; sloppy boxes give sloppy layers.
 - Tested here: the engine (automated tests plus the demos above). **Not yet tested by us on real Claude.ai, ChatGPT or Gemini installs.**
 
@@ -262,6 +263,7 @@ HooImgEdit 反过来做：AI **只看一遍海报**，说出文字和照片在�
 - 实验版（v0.1）。不是对原设计文件的无损还原，请务必检查结果。
 - 文字识别可能漏掉小字或把一行拆开；可以改由 AI 直接给出文字行（路线 B）。
 - 复杂照片背景上擦字后可能留下淡淡的痕迹。
+- 艺术字（手绘、贴纸风、粗描边、阴影、立体）不能用普通字体替换：旧字会留残影，字体也对不上。skill 现在会先判断并告诉你哪几行是这种；要改这类字的内容，得重新画一块艺术字（只为这一块用画图模型），再由 skill 放回去。
 - 坐标由 AI 给出，框画得粗，图层就粗。
 - 测试情况：引擎（自动测试加上面的示例）。**尚未在真实的 Claude.ai、ChatGPT、Gemini 上试过。**
 

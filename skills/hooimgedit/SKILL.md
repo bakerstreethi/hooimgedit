@@ -66,6 +66,20 @@ If the HooImgEdit connector tools (`open_poster_editor`) are also available and 
 
 Do **not** use this to restyle, add new objects or make a new design.
 
+## Check the lettering before you replace any text
+
+`texts` erases the old letters and sets **plain font text** in their place. That is right for ordinary type (a title in a normal typeface, prices, dates, captions, labels). It is wrong for **stylised lettering**: hand-drawn or sticker-style words, thick outlines, drop shadows, 3-D or gradient fills, mixed colours inside one word. There the old letters leave ghosts and the new plain text looks dirty and out of place.
+
+Look at each text line and decide before writing the manifest:
+
+| The lettering is | Do |
+|---|---|
+| Plain type | Use `texts` as below |
+| Stylised, and the words do not need to change | Leave it alone. If it must move or recolour, treat it as a picture (`subjects`) instead of text |
+| Stylised, and the words must change | Do **not** put it in `texts`. Tell the person in one line that this lettering needs a new drawing; offer to generate **only that lettering** (the new words alone, on a plain background, no other content) and place it with this skill, or to leave it. Never regenerate the whole poster |
+
+Say which lines you treated as plain and which as stylised, so the person is not surprised.
+
 ## Step 1: look once, write `manifest.json`
 
 Get the picture size (`python3 -c "from PIL import Image;print(Image.open('POSTER.png').size)"`), look at the poster, and write a manifest. Coordinates are pixels of the picture as you see it; boxes are `[x0,y0,x1,y1]`; rough is fine, tight is better.
