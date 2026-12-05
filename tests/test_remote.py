@@ -132,6 +132,13 @@ class RemoteTest(unittest.TestCase):
         self.assertIn(self.base, content['_meta']['ui']['csp']['frameDomains'])
         self.assertIn('ui/initialize', content['text'])
 
+    def test_bad_shapes_are_reported_to_the_assistant(self):
+        for bad, text in [({'paper': [1, 2, 3], 'texts': []}, 'paper'), ({'texts': [{'box': [1, 2, 3]}]}, 'texts[0].box'),
+                          ({'photos': [{'polygon': [[1, 2]]}]}, 'polygon')]:
+            _, body = self.tool('open_poster_editor', {'manifest': bad})
+            self.assertIn(text, body['error']['message'])
+        self.assertEqual(remote.check_shapes({'paper': [0, 0, 10, 20]})['paper'], [5, 10])
+
     def test_scale_manifest(self):
         scaled = remote.scale_manifest({'paper': [10, 20], 'texts': [{'box': [1, 2, 3, 4]}],
                                         'photos': [{'polygon': [[1, 1], [2, 2]]}]}, [100, 100], [200, 300])

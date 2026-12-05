@@ -70,7 +70,7 @@ TOOLS = [
                     'Only if you can reach the service from a shell, you may instead pass uploadId (from create_upload) or an https imageUrl to get finished layers immediately. '
                     'Manifest: '
                     'texts [{box:[x0,y0,x1,y1], text: wording as it is now, align?, rotate?, fill?, font?}], photos [{polygon:[[x,y],..], band?}] for photo areas, '
-                    'subjects [{box, mode?}] for stickers/tags/labels that lie on a photo and must stay, paper [x,y], font, textDefaults. '
+                    'subjects [{box, mode?}] for stickers/tags/labels that lie on a photo and must stay, paper [x,y] (ONE pixel on plain paper, not a colour or box), font, textDefaults. '
                     'Coordinates are pixels of the original image. The service does all cut-out, measuring, erasing and layer building with no further model call, '
                     'and returns an editorUrl: give it to the person; they click text to retype it and drop pictures on the photo areas.',
      'inputSchema': {'type': 'object', 'properties': {
@@ -167,6 +167,37 @@ def fetch_image(url):
     return store_image(raw)
 
 
+def _nums(value, count=None):
+    return isinstance(value, list) and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value) and (count is None or len(value) == count)
+
+
+def check_shapes(manifest):
+    """Fail at call time, with a message the assistant can act on, instead of later in the person's browser."""
+    paper = manifest.get('paper')
+    if paper is not None:
+        if _nums(paper, 4):                       # a box was given: sample its centre
+            manifest['paper'] = [(paper[0]+paper[2])/2, (paper[1]+paper[3])/2]
+        elif not _nums(paper, 2):
+            raise ValueError('paper must be one pixel [x, y] on plain paper (not a colour and not a box)')
+    for group in ('texts', 'photos', 'subjects'):
+        if manifest.get(group) is not None and not isinstance(manifest[group], list):
+            raise ValueError(f'{group} must be a list')
+    for i, item in enumerate(manifest.get('texts') or []):
+        if not isinstance(item, dict) or not _nums(item.get('box'), 4):
+            raise ValueError(f'texts[{i}].box must be [x0, y0, x1, y1]')
+        if item.get('styleBox') is not None and not _nums(item['styleBox'], 4):
+            raise ValueError(f'texts[{i}].styleBox must be [x0, y0, x1, y1]')
+    for i, item in enumerate(manifest.get('photos') or []):
+        poly = item.get('polygon') if isinstance(item, dict) else None
+        if not isinstance(poly, list) or len(poly) < 3 or not all(_nums(pt) and len(pt) >= 2 for pt in poly):
+            raise ValueError(f'photos[{i}].polygon must be a list of at least 3 points [[x, y], ...]')
+        item['polygon'] = [pt[:2] for pt in poly]
+    for i, item in enumerate(manifest.get('subjects') or []):
+        if not isinstance(item, dict) or not _nums(item.get('box'), 4):
+            raise ValueError(f'subjects[{i}].box must be [x0, y0, x1, y1]')
+    return manifest
+
+
 def clean_manifest(manifest):
     if not isinstance(manifest, dict):
         raise ValueError('manifest must be an object')
@@ -178,7 +209,7 @@ def clean_manifest(manifest):
         photo.pop('image', None)       # no server file paths; the person drops pictures in the editor
     if len(manifest.get('texts') or []) > 80 or len(manifest.get('photos') or []) > 20:
         raise ValueError('Too many texts or photos')
-    return manifest
+    return check_shapes(manifest)
 
 
 SCALE_KEYS = {'box', 'styleBox', 'polygon', 'paper', 'exclude'}
