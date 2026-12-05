@@ -15,8 +15,8 @@ Run everything from this skill's folder: `python3 hoo.py <command> ...` (called 
 
 | The person wants | Route |
 |---|---|
-| They want to type or drag by hand, swap photos by eye, keep tweaking (**default**) | **B. `hoo page`** (one HTML editor page) |
-| They want a finished PNG of a few word / price / date changes | **A. `hoo edit`** (one command, PNG out) |
+| They want to type or drag by hand, swap photos by eye, keep tweaking | **B. `hoo page`** (one HTML editor page) |
+| Change a few words / a price / a date; translate (**default**, PNG in chat) | **A. `hoo edit`** (one command, PNG out) |
 | Stylised lettering OCR cannot read, or a new background behind people/objects | **C. `hoo recompose`** (experimental) |
 
 Do **not** use this to restyle, add new objects or make a new design.
