@@ -10,7 +10,7 @@ Local-first image-to-editable-layer tools for AI-generated posters: recognize
 text, adjust it inline, replace detected photo frames, and export a PNG without
 regenerating the whole poster for every change.
 
-[中文说明](../README.zh-CN.md) · [Skill](../skills/hooimgedit/SKILL.md) ·
+[中文说明](../README.md) · [Skill](../SKILL.md) ·
 [Architecture and limits](architecture.md) · [Verification](verification.json)
 
 > Experimental v0.1.0. A working local editor and stdio MCP tool, **not** a promise
@@ -211,7 +211,7 @@ by `edit_poster` give a browser editor for manual fine-tuning; this is not an if
 integration with every AI platform. The process must stay running while it is open.
 Protocol target: MCP `2025-11-25`, newline-delimited JSON-RPC over stdio.
 Only explicitly supplied local image paths are read. A client can install the
-included `skills/hooimgedit` folder in its own skill directory; installing the
+included `SKILL.md` folder in its own skill directory; installing the
 Skill alone does not install Python or start the tool server.
 
 Example request: “Use HooImgEdit to change the headline in this poster to …, keep

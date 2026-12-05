@@ -1,6 +1,6 @@
 # HooImgEdit 参考手册
 
-> 项目简介见 [README](../README.zh-CN.md)。本文是完整参考（后台模式、本地编辑器、stdio MCP、重组清单）。
+> 项目简介见 [README](../README.md)。本文是完整参考（后台模式、本地编辑器、stdio MCP、重组清单）。
 
 # HooImgEdit｜让 AI 成图继续可编辑
 
@@ -8,7 +8,7 @@
 HooImgEdit 提供本地文字识别、可编辑图层候选、Inline 编辑、图位替换和 PNG
 导出，并可通过 MCP 被 AI 助手调用。
 
-[English](../README.md) · [Skill](../skills/hooimgedit/SKILL.md) ·
+[English](../README.md) · [Skill](../SKILL.md) ·
 [实际验收记录](verification.json)
 
 ![双语本地编辑器与自动识别的原创示例](editor.png)
@@ -170,7 +170,7 @@ MCP App。
  "output": "/本机路径/poster-v2.png", "autoFit": true}
 ```
 
-Skill 位于 `skills/hooimgedit`，写明了触发场景和调用流程；仅安装 Skill 不会自动安装
+Skill 位于 `SKILL.md`，写明了触发场景和调用流程；仅安装 Skill 不会自动安装
 或启动 Python 工具。配置和完整工具名见英文说明。
 
 ## 适用范围和边界

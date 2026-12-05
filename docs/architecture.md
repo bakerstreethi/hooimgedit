@@ -92,7 +92,7 @@ Everything after the manifest runs in the browser, with no model call.
 - `hooimgedit/service.py`: durable documents, layer matching and edits, CLI, loopback HTTP and stdio MCP adapter.
 - `hooimgedit/render.py`: headless compositor (Pillow) used by background mode.
 - `hooimgedit/web`: small bilingual DOM editor and browser PNG renderer.
-- `skills/hooimgedit`: decisions and verification rules for a calling assistant.
+- `SKILL.md`: decisions and verification rules for a calling assistant.
 - `examples`: original source artwork; no commercial template library.
 
 Engine request: `imageBase64` (PNG/JPEG/WebP bytes or data URL), optional `hostScene`

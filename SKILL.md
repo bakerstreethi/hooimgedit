@@ -9,8 +9,8 @@ Local tool for raster posters: recognize text once, then edit text and detected
 photo frames locally and export a PNG. **It never calls an image model**, so a
 one-word change does not regenerate (or redraw, or garble) the rest of the image.
 
-Use the installed `hooimgedit` MCP server, or the `hooimgedit` command. Installation
-and runtime requirements are in [the project README](../../README.md). If neither is
+Use the installed `hooimgedit` MCP server, or the `hooimgedit` command. If the command is missing, run `pip install -q <this skill folder>` (or `pip install -q git+https://github.com/bakerstreethi/hooimgedit`). Installation
+and runtime requirements are in [the project README](README.md). If neither is
 available, say so and give the install steps from the README; do not fall back to
 regenerating the image with a model unless the user asks for that.
 
@@ -18,7 +18,7 @@ regenerating the image with a model unless the user asks for that.
 
 The picture the person attached is already a file in your sandbox, so nothing needs to be uploaded anywhere.
 
-1. Install once per session: `pip install -q "git+https://github.com/bakerstreethi/hooimgedit"` (add `--break-system-packages` if pip asks).
+1. Install once per session: `pip install -q git+https://github.com/bakerstreethi/hooimgedit` (add `--break-system-packages` if pip asks).
 2. Look at the picture once and write `manifest.json` (see "Editable layers" below for the shape; coordinates are pixels of the picture as you see it).
 3. Run `hooimgedit page POSTER.png manifest.json -o poster-editor.html --image-size W H`. It builds the layers and writes ONE self-contained HTML page.
 4. Show `poster-editor.html` in the chat (publish it as an artifact if you have an artifact tool, otherwise send the file). The person taps text to retype it, taps a photo area to swap the picture, and exports a PNG, all inside the page.

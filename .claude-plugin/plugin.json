@@ -1,8 +1,0 @@
-{
-  "name": "hooimgedit",
-  "version": "0.2.0",
-  "description": "Turn a finished poster or AI-generated image into editable text and photo layers, then edit it in an in-chat page.",
-  "license": "AGPL-3.0-only",
-  "homepage": "https://github.com/bakerstreethi/hooimgedit",
-  "skills": "./skills"
-}
