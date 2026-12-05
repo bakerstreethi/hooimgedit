@@ -516,6 +516,9 @@ def build_parser():
     layers_cmd.add_argument('manifest',help='JSON file or inline JSON (texts hold the CURRENT wording; photos may carry "image" to pre-fill)')
     layers_cmd.add_argument('--port',type=int,default=0)
     layers_cmd.add_argument('--no-open',action='store_true')
+    html_cmd=commands.add_parser('html',help='write one self-contained HTML editor file for a layer document (for AI-chat artifacts)')
+    html_cmd.add_argument('id',help='document ID from `layers`')
+    html_cmd.add_argument('-o','--output',required=True)
     recompose_cmd=commands.add_parser('recompose',help='cut out subjects, restyle text and/or swap the background from a manifest')
     recompose_cmd.add_argument('image')
     recompose_cmd.add_argument('manifest',help='JSON file or inline JSON: {"subjects":[{"box":[..]}],"texts":[{"box":[..],"text":".."}],"background":"scene.jpg"}')
@@ -560,6 +563,11 @@ def main(argv=None):
             text=args.manifest
             manifest=json.loads(text if text.lstrip().startswith('{') else Path(text).expanduser().read_text())
             args.doc=layers_poster(args.image,manifest)['id']
+        if command=='html':
+            from .standalone import standalone_html
+            target=Path(args.output).expanduser().resolve()
+            target.write_text(standalone_html(read_doc(args.id)),encoding='utf-8')
+            return cli_json({'output':str(target),'bytes':target.stat().st_size})
         if command=='render':
             return cli_json(export_document(read_doc(args.id),args.output,True))
     except (ValueError,OSError,KeyError,json.JSONDecodeError) as error:
