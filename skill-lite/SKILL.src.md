@@ -1,16 +1,15 @@
 ---
 name: hooimgedit
 description: >-
-  Edit an image the person already has while keeping its real pixels: change a title, date or price,
-  translate text, swap a photo, replace a background, put one image onto another, place a QR code or
-  logo exactly as given. USE THIS whenever the person sends or mentions an existing image (uploaded,
-  or generated earlier in this chat) and wants anything in it changed, replaced, added or combined,
-  however it is phrased; they never need to name the skill or an editor ("改一下标题", "把第二张图做成背景",
-  "放上我的二维码", "edit this", a bare "编辑"). Image generation redraws the whole picture and corrupts QR
-  codes, logos, faces and lettering; this changes only what was asked and returns a finished PNG plus
-  an editor link for further tweaks. If they say open the editor / 打开编辑器 / 我自己改, or ask to "edit" with
-  no change named, it opens a click-to-edit editor instead. Not for drawing a new image, restyling or
-  inventing content.
+  Use this skill whenever the person has an image and wants to edit it: 编辑图片, 修改图片, 改图, 修改文字,
+  改标题, 换背景, 换人物, 换照片, 加二维码, 加logo, 翻译图片上的文字, "edit this image", "change the text",
+  "replace the background", "swap the person", "put my QR code on it". It applies to an uploaded image or one
+  generated earlier in this chat, and the person never has to name the skill. It changes only the parts they
+  name and keeps every other pixel (QR codes, logos, faces, lettering, layout) exactly as it was, because
+  regenerating the whole picture redraws and corrupts them. When a request mixes text edits with swapping a
+  person or background, use this skill for the whole job and never regenerate the full image. It returns a
+  finished PNG plus a link to a click-to-edit editor. If they only say "edit" or "打开编辑器", it opens the editor.
+  Do not use it to draw a brand-new image from nothing.
 license: AGPL-3.0-or-later
 compatibility: Needs python3 with numpy, opencv-python-headless and Pillow. Runs offline; reads only the files it is given and writes only the output it is told to. Works in chat hosts with a code sandbox and in local coding agents.
 metadata:
@@ -35,8 +34,10 @@ Ask one question before touching any image tool: **must something the person sup
 |---|---|
 | A change to an image they supplied, nothing else altered | **This skill.** Do not hand the image to an image-generation tool |
 | Their real element (QR code, logo, photo) placed on something | **This skill**, pasted as-is; never redraw it, a regenerated QR code no longer scans |
-| A brand-new scene, a restyle, a different pose, objects that do not exist yet | The built-in image generator |
+| A brand-new scene, a restyle, a different pose, objects that do not exist yet, with nothing real to keep | The built-in image generator |
 | Both ("make a new beach scene and put my QR code on it") | Generate the scene WITHOUT the real element, then place the real one with this skill |
+
+**Mixed requests ("改文字，还有人物和背景").** Never redraw the whole picture. Do it in this order: (1) change the text with this skill; (2) for a new person or background, use the replacement image if the person supplied one (paste it into that area with `photos`); (3) if they supplied none, generate only that piece as a separate image, with no text and no other elements, then paste it in with this skill, and say so in one line. The poster's layout and the untouched parts always stay the original pixels.
 
 When unsure, keep the real pixels: use this skill and say so in one line. Never silently regenerate a supplied image; if this skill cannot do the job, say what is missing and offer generation as an explicit choice.
 
