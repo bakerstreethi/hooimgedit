@@ -3,7 +3,7 @@
 <p align="center">
   <a href="https://render.com/deploy?repo=https://github.com/bakerstreethi/hooimgedit"><img src="https://render.com/images/deploy-to-render-button.svg" alt="Deploy to Render" height="34"></a>
   &nbsp;
-  <img alt="License" src="https://img.shields.io/badge/license-MIT-7950d1">
+  <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-7950d1">
   <img alt="Python" src="https://img.shields.io/badge/python-3.10%2B-4b2fa0">
   <img alt="MCP" src="https://img.shields.io/badge/MCP-remote%20server-172135">
   <img alt="Status" src="https://img.shields.io/badge/status-experimental-e0a800">
@@ -83,4 +83,4 @@ hooimgedit serve-remote --port 8080    # 在本机跑托管服务
 
 ## 许可证与归属
 
-源代码：MIT（见 [LICENSE](LICENSE) 和 [NOTICE.md](NOTICE.md)）。`examples/` 里的演示海报由本项目生成，已贡献到公共领域。依赖库保留各自的许可证。托管 SaaS 上线前许可证可能调整，见[开源方案](docs/open-source-strategy.md)。
+源代码：**AGPL-3.0**（见 [LICENSE](LICENSE) 和 [NOTICE.md](NOTICE.md)）：可自由使用、研究、修改和自建；如果把修改后的版本作为在线服务提供，必须公开你的修改。此前的版本是 MIT，对已获得的人仍然是 MIT。需要 AGPL 之外的用法可申请商业授权：请提 issue 联系。`examples/` 里的演示海报由本项目生成，已贡献到公共领域。依赖库保留各自的许可证。见[开源方案](docs/open-source-strategy.md)和 [TRADEMARK.md](TRADEMARK.md)。

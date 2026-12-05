@@ -265,7 +265,7 @@ there is no hosted or multi-user service yet.
 Only two simple, original programmatically drawn demonstration posters and one
 replacement illustration are included. Their drawing code is in
 `examples/generate.py`; the recognition pipeline is **not given** their geometry.
-Demo artwork is CC0. Code is MIT. No commercial/customer templates, brand files,
+Demo artwork is CC0. Code is AGPL-3.0 (earlier versions were MIT). No commercial/customer templates, brand files,
 private source posters, credentials, or font binaries are distributed. Third-party
 libraries retain their own licenses. An earlier private prototype is not included
 or relicensed; this package uses its own raster primitives.

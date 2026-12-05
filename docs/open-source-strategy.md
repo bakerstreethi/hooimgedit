@@ -1,5 +1,7 @@
 # Open-source plan: what is public, what stays private, which licence
 
+**Decision (5 December 2026): the engine, editor, MCP server and skill are released under AGPL-3.0, with a commercial licence available from the copyright holder. Versions up to this date were MIT and stay MIT for those who received them.**
+
 *This is a practical guide, not legal advice. Check the final choice with a lawyer before you sell anything.*
 
 ## 1. How open source works, in plain words
@@ -38,7 +40,7 @@ What should stay open: the engine, the editor, the MCP server and the skill. Ope
 
 | Licence | What others may do | Protects you from | Trade-off |
 |---|---|---|---|
-| **MIT** (now) | Anything, including a closed competing SaaS built on your code | nothing, except liability | Easiest adoption; a bigger company can host your code without giving anything back |
+| **MIT** (before 5 Dec 2026) | Anything, including a closed competing SaaS built on your code | nothing, except liability | Easiest adoption; a bigger company can host your code without giving anything back |
 | **Apache-2.0** | Same as MIT, plus an explicit patent grant | patent surprises | Slightly longer; same "no give-back" |
 | **AGPL-3.0** | Use, modify and host, but anyone who runs a modified version as an online service must publish their changes under the same licence | clone-and-host competitors who keep changes private | Some companies refuse AGPL; you can sell a separate commercial licence to those who want one (dual licensing) |
 | **BSL / FSL** (source-available) | Read and self-host, but not offer a competing hosted service for some years, then it converts to open source | competing hosted services | Not "open source" by the official definition; some contributors avoid it |
@@ -49,9 +51,9 @@ Relicensing facts: you can change the licence for future versions because you ar
 
 ## 5. Practical steps before you promote the project
 
-1. Decide the licence (section 4) and update `LICENSE`, the README badge, `pyproject.toml` and `NOTICE.md` together.
-2. Add `TRADEMARK.md`: the code is licensed, the name and logo are not.
-3. Add a `CONTRIBUTING.md` with a contributor agreement if you choose dual licensing.
+1. ~~Decide the licence~~ Done: AGPL-3.0 (`LICENSE`, README badge, `pyproject.toml`, `NOTICE.md` updated).
+2. ~~Add `TRADEMARK.md`~~ Done.
+3. ~~Add `CONTRIBUTING.md` with a contributor agreement~~ Done (a short grant in the file; have a lawyer review it before you rely on it).
 4. Turn on GitHub secret scanning and branch protection.
 5. Create the private repository for accounts/billing/vision pipeline when you start the SaaS; the public repo should never import from it.
 6. In the hosted service, process uploads on your server only and delete them on a schedule (not built yet; see "Not done yet" in [hosted.md](hosted.md)).
