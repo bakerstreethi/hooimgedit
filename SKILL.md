@@ -1,6 +1,6 @@
 ---
 name: hooimgedit
-description: Edit an existing poster, flyer, menu, cover, event card or social-media image (usually AI-generated) without regenerating it: change or fix text, translate it, update a price, date or phone number, swap a photo or the background, or open it for hand editing, keeping every other pixel identical. USE THIS WHENEVER the user attaches or mentions a finished image and wants to edit, modify, adjust, fix, translate or localise it, even with no detail ("edit this poster", "我要编辑这张海报", "改一下这张图", "修改海报", "这张图能改吗", "帮我改图上的字", "海报有错别字", "把年份/价格/日期改一下", "换一张照片", "翻译成中文/英文", "change the text on this image", "fix the typo in this poster", "swap the photo"). If the request is vague, still use it: look at the picture, list the editable text lines and photo areas, then ask what to change. Do not use it to design a new image or restyle one from scratch.
+description: Open any image that contains text or photos (poster, flyer, menu, cover, card, AI-generated picture, screenshot) in a click-to-edit editor: tap text to retype it, tap a photo to swap it, and every other pixel stays identical, with no regenerating. USE THIS whenever the user sends or mentions an image and wants to edit, change, fix, translate or update it, however vague ("edit this", "我要编辑这张图/海报", "改一下", "这张图能改吗", "fix the typo", "change the date"). It opens the editor first, so the person does not need to know what to change. Not for drawing a new image.
 ---
 
 # HooImgEdit
@@ -9,15 +9,15 @@ Turns a finished raster poster into editable text and photo layers. **You look a
 
 Run everything from this skill's folder: `python3 hoo.py <command> ...` (called `hoo` below). It needs numpy, opencv-python-headless, Pillow, pytesseract and pandas; if one is missing the launcher names it and prints the `pip install` line. If a call fails, report the error plainly; never fall back to regenerating the image unless asked.
 
+**Default: open the editor.** Whenever the person wants to edit an image, build the editor page (`page`) right away and show it; do not ask what to change first. If they already said the change ("2024 → 2026", "translate to English"), put the NEW wording in each line's `text` so the page opens with it applied. Use `recompose` (or `edit` where available) only when they ask for a finished PNG instead.
+
 ## Pick the route
 
 | The person wants | Route |
 |---|---|
-| Change a few words, a price, a date; translate the text | **A. `hoo edit`** (one command, PNG out) |
-| Type/drag by hand, swap photos by eye, keep tweaking | **B. `hoo page`** (one HTML editor page) |
+| Anything vague, or type/drag by hand, swap photos by eye, keep tweaking (**default**) | **B. `hoo page`** (one HTML editor page) |
+| They want a finished PNG of a few word / price / date changes | **A. `hoo edit`** (one command, PNG out) |
 | Stylised lettering OCR cannot read, or a new background behind people/objects | **C. `hoo recompose`** (experimental) |
-
-If the request is vague ("edit this poster"), do not ask first: look at the picture, tell the person in one short list which text lines and photo areas can be changed, then ask what they want changed.
 
 Do **not** use this to restyle, add new objects or make a new design.
 

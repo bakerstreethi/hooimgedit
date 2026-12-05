@@ -1,6 +1,6 @@
 ---
 name: hooimgedit
-description: Edit an existing poster, flyer, menu, cover, event card or social-media image (usually AI-generated) without regenerating it: change or fix text, translate it, update a price, date or phone number, swap a photo or the background, or open it for hand editing, keeping every other pixel identical. USE THIS WHENEVER the user attaches or mentions a finished image and wants to edit, modify, adjust, fix, translate or localise it, even with no detail ("edit this poster", "我要编辑这张海报", "改一下这张图", "修改海报", "这张图能改吗", "帮我改图上的字", "海报有错别字", "把年份/价格/日期改一下", "换一张照片", "翻译成中文/英文", "change the text on this image", "fix the typo in this poster", "swap the photo"). If the request is vague, still use it: look at the picture, list the editable text lines and photo areas, then ask what to change. Do not use it to design a new image or restyle one from scratch.
+description: Open any image that contains text or photos (poster, flyer, menu, cover, card, AI-generated picture, screenshot) in a click-to-edit editor: tap text to retype it, tap a photo to swap it, and every other pixel stays identical, with no regenerating. USE THIS whenever the user sends or mentions an image and wants to edit, change, fix, translate or update it, however vague ("edit this", "我要编辑这张图/海报", "改一下", "这张图能改吗", "fix the typo", "change the date"). It opens the editor first, so the person does not need to know what to change. Not for drawing a new image.
 ---
 
 # HooImgEdit
@@ -9,6 +9,8 @@ Edits the text and photos inside a finished raster poster. **You look at the pic
 
 Run from this skill's folder: `python3 hoo.py <command> ...`. It needs numpy, opencv-python-headless and Pillow (usually already installed). It reads only the files you name and writes only the output you name; it uses no network.
 
+**Default: open the editor.** Whenever the person wants to edit an image, build the editor page (`page`) right away and show it; do not ask what to change first. If they already said the change ("2024 → 2026", "translate to English"), put the NEW wording in each line's `text` so the page opens with it applied. Use `recompose` (or `edit` where available) only when they ask for a finished PNG instead.
+
 ## Pick the route
 
 | The person wants | Command |
@@ -16,8 +18,6 @@ Run from this skill's folder: `python3 hoo.py <command> ...`. It needs numpy, op
 | Type, drag, swap photos by eye, keep tweaking | **`page`** → one HTML editor page |
 | Change words / a price / a date / translate, deliver a PNG | **`recompose`** with `texts` |
 | Swap a photo area, or the background behind people | **`recompose`** with `photos` or `background` |
-
-If the request is vague ("edit this poster"), do not ask first: look at the picture, tell the person in one short list which text lines and photo areas can be changed, then ask what they want changed.
 
 Do **not** use this to restyle, add new objects or make a new design.
 
@@ -34,7 +34,7 @@ Get the picture size (`python3 -c "from PIL import Image;print(Image.open('POSTE
  "subjects": [{"box": [585, 300, 662, 440], "mode": "paper"}]}
 ```
 
-- `texts`: one entry per line. `box` is where the OLD lettering is; `text` is the wording that should appear (for `page`, the wording as it is NOW, so the person can retype it). Always set `"align": "left"` for left-aligned lines, `"center"` for centred. Optional: `fill`, `rotate`, `font` `{"family": "...", "weight": 700}`, `styleBox` (a clean line to copy the look from), `place` (where the new text goes), `textDefaults`.
+- `texts`: one entry per line. `box` is where the OLD lettering is; `text` is the wording that should appear (for `page`: the wording that should appear when the editor opens, the new wording if the person already gave it, otherwise the current wording). Always set `"align": "left"` for left-aligned lines, `"center"` for centred. Optional: `fill`, `rotate`, `font` `{"family": "...", "weight": 700}`, `styleBox` (a clean line to copy the look from), `place` (where the new text goes), `textDefaults`.
 - `photos`: a rough outline of each photo area (`"band": 0` for an exact shape such as a circle). End a polygon above any ribbon or label that overlaps it. For `recompose`, add `"image"` (a file path) to fill it.
 - `subjects`: boxes of stickers, tags or people that lie on a photo and must stay on top (`"mode": "paper"` for paper tags, with top-level `"paper": [x, y]` at one point of plain paper; `"color"` for thin green things such as trees; `"rect"` for things the cut-out misses).
 - Read the wording yourself; do not rely on OCR.
