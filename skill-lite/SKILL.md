@@ -30,6 +30,8 @@ When unsure, keep the real pixels: use this skill and say so in one line. Never 
 | "Edit this" / "编辑这张图" / a bare "编辑", or "我自己改", "open the editor" | Split the whole picture into editable pieces | **The editor** (every text line and photo area), and say how many pieces are editable |
 | Unclear which of the two | Treat as the first row; never ask which tool or which route | Finished PNG + editor link |
 
+**"Edit this" with no image in the message still means an image you already have.** If the person says 修改图片 / 编辑 / 我要换一张 / edit it, with no new image attached and no change named, take the most recent image in this chat (the PNG you just returned, otherwise the one they sent) and open the editor on it. Do NOT answer "which image? what part?": the editor exists precisely so they can pick the part themselves. Only if there is no image anywhere in the chat, ask them to send one. A new image arriving with no words is the same request: open the editor on it.
+
 Never ask "do you want to use HooImgEdit?" or "which editor?". If you doubt which change they mean, ask about the change, not the tool.
 
 **One manifest feeds both outputs.** Write it once (new wording in each changed line's `text`, `"changed": true` on it), run `recompose` for the PNG, then `page` with the same manifest for the editor link. Send the PNG as a file in the chat, then `layers.json` and the page, and tell them the editor opens at https://bakerstreethi.github.io/hooimgedit/editor/ (choose `layers.json`).
