@@ -53,6 +53,48 @@ class Recompose(unittest.TestCase):
         self.assertGreater(out[20:100, 30:200].astype(int).std(), 5)   # something drawn
         self.assertGreater(np.abs(out[0:15, 0:240].astype(int)-poster()[0:15, 0:240]).max()+1, 0)
 
+    def test_background_focus_picks_which_part_of_the_photo_stays(self):
+        scene = np.zeros((200, 400, 3), np.uint8)
+        scene[:, :200] = (255, 0, 0)       # left half blue (BGR)
+        scene[:, 200:] = (0, 0, 255)       # right half red
+        left = recompose.cover(scene, 100, 200, (0.0, 0.5))
+        right = recompose.cover(scene, 100, 200, (1.0, 0.5))
+        self.assertEqual(tuple(left[100, 50]), (255, 0, 0))
+        self.assertEqual(tuple(right[100, 50]), (0, 0, 255))
+
+    def test_decor_is_lifted_and_carried_to_the_new_background(self):
+        img = poster()
+        cv2.line(img, (200, 30), (225, 55), (255, 255, 255), 3, cv2.LINE_AA)    # a doodle on the paper
+        cv2.imwrite(str(self.dir/'p.png'), img)
+        report = self.run_it({'subjects': [{'box': [60, 150, 180, 270], 'mode': 'rect'}], 'background': str(self.dir/'scene.png'),
+                              'decor': [{'source': [190, 20, 235, 65], 'mode': 'keep'}]})
+        self.assertEqual(report['decor'][0]['found'], 1)
+        out = cv2.imread(report['output'])
+        self.assertGreater(out[42, 212].astype(int).min(), 200)                 # white doodle on a green scene
+
+    def test_scatter_replaces_sprites_inside_the_area(self):
+        img = poster()
+        cv2.line(img, (200, 30), (225, 55), (255, 255, 255), 3, cv2.LINE_AA)
+        cv2.imwrite(str(self.dir/'p.png'), img)
+        report = self.run_it({'subjects': [{'box': [60, 150, 180, 270], 'mode': 'rect'}], 'background': str(self.dir/'scene.png'),
+                              'decor': [{'source': [190, 20, 235, 65], 'mode': 'scatter', 'area': [10, 100, 230, 170], 'count': 3}], 'seed': 3})
+        self.assertEqual(report['decor'][0]['placed'], 3)
+
+    def test_outline_follows_the_mask_shape(self):
+        mask = np.zeros((100, 100), np.uint8)
+        cv2.circle(mask, (50, 50), 20, 255, -1)
+        base = np.full((100, 100, 3), (10, 10, 10), np.uint8)
+        out = recompose.add_outline(base, mask, 6, '#ffffff')
+        self.assertGreater(int(out[50, 50+23].min()), 200)     # ring just outside the circle
+        self.assertEqual(tuple(out[50, 50+40]), (10, 10, 10))   # untouched far away
+
+    def test_exclude_removes_a_leftover(self):
+        subject = {'box': [40, 140, 200, 280], 'mode': 'rect', 'exclude': [[40, 140, 200, 175]]}
+        mask = recompose.extract_subjects(poster(), [{'box': [40, 140, 200, 280], 'mode': 'auto'}], np.ones((300, 240), np.float32)*0.9)
+        self.assertGreater(mask[160, 120], 0)
+        mask = recompose.extract_subjects(poster(), [{**subject, 'mode': 'auto'}], np.ones((300, 240), np.float32)*0.9)
+        self.assertEqual(mask[160, 120], 0)
+
     def test_manifest_errors_are_plain(self):
         with self.assertRaises(ValueError):
             self.run_it({})

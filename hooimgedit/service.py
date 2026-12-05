@@ -391,9 +391,12 @@ TOOLS = [
       'autoFit':{'type':'boolean','description':'Shrink new text that is longer than the old box (default true).'}}, []),
     ('recompose_poster', 'Works on posters whose text is stylised and whose layout is unusual. YOU look at the poster once and give rough boxes in pixels [x0,y0,x1,y1]; the tool does the pixel work with no model call: cuts the subjects out precisely, measures the old lettering (fill, stroke, width), erases it, draws new text in that style, and can swap the whole background.',
      {'path':{'type':'string','description':'Local poster image.'},
-      'subjects':{'type':'array','description':'Things to keep: {"box":[x0,y0,x1,y1],"mode":"auto"|"rect"}. One box per object or group; use mode "rect" for things a saliency model misses (trees, props).','items':{'type':'object'}},
-      'texts':{'type':'array','description':'Lettering to replace: {"box":[x0,y0,x1,y1] tight around the OLD text,"text":"new text, use \\n for lines","place":[x0,y0,x1,y1] optional, where to draw the new text (default: the old box)}.','items':{'type':'object'}},
-      'background':{'type':'string','description':'Optional local image that replaces everything except subjects (cover-fitted).'},
+      'subjects':{'type':'array','description':'Things to keep: {"box":[x0,y0,x1,y1],"mode":"auto"|"rect"|"color","exclude":[[x0,y0,x1,y1]]}. One box per object or group; "color" for thin green things (tree branches), "rect" for other things a saliency model misses; exclude lists leftovers of the old background.','items':{'type':'object'}},
+      'texts':{'type':'array','description':'Lettering to replace: {"box":[x0,y0,x1,y1] tight around the OLD text,"text":"new text, use \\n for lines","place":[x0,y0,x1,y1] optional, where to draw the new text,"styleBox":[x0,y0,x1,y1] optional, one clean line of the old lettering to copy fill/stroke from}.','items':{'type':'object'}},
+      'background':{'type':['string','object'],'description':'Optional local image path that replaces everything except subjects, or {"path":..,"focus":[0..1,0..1] which part of the photo to keep in frame,"zoom":1.0}.'},
+      'decor':{'type':'array','description':'Small doodles to carry over: {"source":[x0,y0,x1,y1] area to lift them from,"mode":"keep"|"scatter","area":[..] and "count","scale","rotate" for scatter}.','items':{'type':'object'}},
+      'outline':{'type':'object','description':'Redraw a sticker edge around the subjects: {"width":7,"color":"#ffffff","inner":{"color":"#d9534f","offset":4,"width":2}}. Use after swapping a person; leave out when the old edge is kept.'},
+      'seed':{'type':'integer'},
       'output':{'type':'string','description':'Optional .png path; default is the data folder.'},
       'overwrite':{'type':'boolean'}}, ['path']),
 ]
@@ -449,7 +452,7 @@ def mcp():
                                          args.get('output'), bool(args.get('overwrite')), args.get('autoFit', True))
                     output['editor'] = url+'&id='+output['id']
                 elif name == 'recompose_poster':
-                    manifest = {k: args[k] for k in ('subjects','texts','background') if args.get(k)}
+                    manifest = {k: args[k] for k in ('subjects','texts','background','decor','outline','seed') if args.get(k) is not None}
                     output = recompose_poster(args['path'], manifest, args.get('output'), bool(args.get('overwrite')))
                 else:
                     raise ValueError('Unknown tool')
