@@ -3,3 +3,13 @@
 .handle{display:none}.node.active .handle{display:block}
 
 #tray{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}.trayitem{position:relative}.trayitem img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;cursor:grab;display:block}.trayx{position:absolute;top:2px;right:2px;border:0;border-radius:50%;width:18px;height:18px;line-height:16px;padding:0;background:#000a;color:#fff;cursor:pointer}
+
+.mover{display:none;position:absolute;top:-14px;left:-14px;width:28px;height:28px;border-radius:50%;background:#7950d1;color:#fff;align-items:center;justify-content:center;font-size:15px;cursor:move;touch-action:none}.node.active .mover{display:flex}.handle{touch-action:none}.node.active .handle{background:#7950d1}
+#pick{position:fixed;inset:0;z-index:60;background:#f4f5f9;display:flex;align-items:center;justify-content:center;padding:20px}#pick[hidden]{display:none}#pick .card{background:white;border-radius:18px;box-shadow:0 8px 40px #19223922;padding:28px;max-width:420px;text-align:center}#pick .upload.primary{padding:16px;font-size:17px;color:white;background:#6242b3}#pickmsg{color:#7a8498;word-break:break-word}#tabs{display:none}
+@media(max-width:800px){header{height:52px;padding:8px 10px;gap:8px}header b{font-size:18px}header small{display:none}nav button{padding:7px 8px;font-size:12px;white-space:nowrap}nav{gap:5px}
+main{display:block;height:calc(100dvh - 52px - 56px)}#workspace{height:100%;padding:12px;overflow:auto;-webkit-overflow-scrolling:touch}
+aside{position:fixed;left:0;right:0;bottom:56px;max-height:50dvh;z-index:30;border-top:1px solid #e4e7ee;box-shadow:0 -8px 24px #0002;display:none;padding:14px}
+body[data-panel=photos] aside:not(#inspector),body[data-panel=layers] aside:not(#inspector){display:block}body[data-panel=props] #inspector{display:block}
+#tabs{display:flex;position:fixed;left:0;right:0;bottom:0;height:56px;background:white;border-top:1px solid #e4e7ee;z-index:40}#tabs button{flex:1;border:0;border-radius:0;font-size:15px}#tabs button.on{color:#6242b3;background:#f2edff}
+.zoom{bottom:68px;right:10px}.handle{width:30px;height:30px;bottom:-15px;right:-15px;border-radius:50%}.mover{width:32px;height:32px;top:-16px;left:-16px;font-size:17px}
+input,textarea,select{font-size:16px}#tray{grid-template-columns:repeat(4,1fr)}.trayx{width:24px;height:24px;line-height:22px}.node{touch-action:pan-x pan-y}.node.active{touch-action:pan-x pan-y}.node:hover{outline-color:transparent}.node.active{outline:2px solid #7950d1}.photo .hint{display:none}}

@@ -142,10 +142,18 @@ person a layer file; they give you a picture and get an editor.
 
 ### Hosted service (MCP over HTTP)
 
-If the connected server offers `create_upload` and `open_poster_editor(uploadId | imageUrl, manifest)`, it is the hosted
-service (docs/hosted.md): call `create_upload`, send the image bytes to `uploadUrl` with an HTTP POST (or give the
-address to the person to upload in a browser), write the manifest as above (no `path`, no photo `image` paths), call
-`open_poster_editor`, and give the person the returned `editorUrl`. Do not paste image data into tool arguments.
+If the connected server offers `open_poster_editor(manifest, imageSize?, uploadId? | imageUrl?)`, it is the hosted
+service (docs/hosted.md). Default flow, which needs no network access from your shell:
+
+1. Look at the poster once and write the manifest as above (no `path`, no photo `image` paths). Note the size of the
+   picture as you saw it and pass it as `imageSize: [width, height]`; the service rescales to the real file.
+2. Call `open_poster_editor` with just the manifest and `imageSize`. Give the person the returned `editorUrl` and say:
+   "open it and pick the same poster file once". The layers are built when they pick it.
+3. Only if a shell can reach the service (try once, never work around a refusal) may you call `create_upload`, POST the
+   bytes, and pass `uploadId` to get finished layers immediately.
+
+Do not paste image data into tool arguments. In the editor, tapping a photo area opens the picture chooser; "Replace
+background" swaps the whole backdrop.
 
 ## Editor mode: when the user wants to adjust by hand
 

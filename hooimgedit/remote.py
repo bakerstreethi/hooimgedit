@@ -1,6 +1,7 @@
 """Hosted mode: one web service that AI platforms and people can both reach.
 
   POST /mcp                 MCP over Streamable HTTP (JSON responses): tools create_upload, open_poster_editor
+  POST /api/pending?id&token  the person picks the poster in the editor (link made by open_poster_editor without a picture)
   POST /upload/<ticket>     raw image bytes -> {"uploadId"}   (ticket comes from create_upload; 15 minutes)
   GET  /upload/<ticket>     a small page where a person can pick the picture in a browser
   GET  /e/<docId>?k=<key>   the editor for one document (the key is derived from a server secret)
@@ -42,13 +43,17 @@ TOOLS = [
                     'file in a browser. The reply holds an uploadId; pass it to open_poster_editor. The image never has to pass through the model.',
      'inputSchema': {'type': 'object', 'properties': {}, 'required': []}},
     {'name': 'open_poster_editor',
-     'description': 'Look at the poster yourself once, then give this tool the picture (uploadId from create_upload, or an https imageUrl) and a manifest: '
+     'description': 'PREFERRED FLOW, no upload needed: look at the poster once, then call this with just the manifest (and imageSize [width,height] of the picture as you saw it). '
+                    'The reply holds an editorUrl; give it to the person. They open it, pick the same poster file there (one tap), and the service builds the editable layers. '
+                    'Only if you can reach the service from a shell, you may instead pass uploadId (from create_upload) or an https imageUrl to get finished layers immediately. '
+                    'Manifest: '
                     'texts [{box:[x0,y0,x1,y1], text: wording as it is now, align?, rotate?, fill?, font?}], photos [{polygon:[[x,y],..], band?}] for photo areas, '
                     'subjects [{box, mode?}] for stickers/tags/labels that lie on a photo and must stay, paper [x,y], font, textDefaults. '
                     'Coordinates are pixels of the original image. The service does all cut-out, measuring, erasing and layer building with no further model call, '
                     'and returns an editorUrl: give it to the person; they click text to retype it and drop pictures on the photo areas.',
      'inputSchema': {'type': 'object', 'properties': {
          'uploadId': {'type': 'string'}, 'imageUrl': {'type': 'string', 'description': 'https URL of the image (alternative to uploadId)'},
+         'imageSize': {'type': 'array', 'items': {'type': 'number'}, 'description': '[width, height] of the picture the manifest coordinates refer to; the service rescales if the file picked later has another size'},
          'manifest': {'type': 'object'}}, 'required': ['manifest']}},
 ]
 
@@ -154,6 +159,49 @@ def clean_manifest(manifest):
     return manifest
 
 
+SCALE_KEYS = {'box', 'styleBox', 'polygon', 'paper', 'exclude'}
+
+
+def _scale(value, fx, fy):
+    if isinstance(value, list) and value and all(isinstance(v, (int, float)) for v in value):
+        return [round(v*(fx if i % 2 == 0 else fy), 1) for i, v in enumerate(value)]
+    if isinstance(value, list):
+        return [_scale(v, fx, fy) for v in value]
+    return value
+
+
+def scale_manifest(manifest, size, actual):
+    """Rescale coordinates written for a picture of `size` to a picture of `actual` size."""
+    if not (isinstance(size, list) and len(size) == 2 and all(isinstance(v, (int, float)) and v > 0 for v in size)):
+        return manifest
+    fx, fy = actual[0]/size[0], actual[1]/size[1]
+    if abs(fx-1) < .005 and abs(fy-1) < .005:
+        return manifest
+    out = json.loads(json.dumps(manifest))
+    for group in ('texts', 'photos', 'subjects'):
+        for item in out.get(group) or []:
+            for key in SCALE_KEYS & set(item):
+                item[key] = _scale(item[key], fx, fy)
+    if 'paper' in out:
+        out['paper'] = _scale(out['paper'], fx, fy)
+    return out
+
+
+def pending_path(identifier):
+    service.doc_path(identifier)
+    return service.DATA/(identifier+'.pending')
+
+
+def build_document(upload_id, manifest, size=None):
+    from PIL import Image
+    image = upload_dir()/(upload_id+'.png')
+    if not image.is_file():
+        raise ValueError('Unknown or expired uploadId')
+    with Image.open(image) as picture:
+        actual = list(picture.size)
+    return service.layers_poster(image, scale_manifest(manifest, size, actual))
+
+
 def call_tool(name, args, base):
     if name == 'create_upload':
         ticket = make_ticket()
@@ -162,15 +210,20 @@ def call_tool(name, args, base):
     if name == 'open_poster_editor':
         if args.get('path'):
             raise ValueError('The hosted service does not read server paths; use uploadId or imageUrl')
+        manifest = clean_manifest(args.get('manifest'))
+        size = args.get('imageSize')
         upload_id = args.get('uploadId')
         if upload_id is None and args.get('imageUrl'):
             upload_id = fetch_image(args['imageUrl'])
+        if upload_id is None:                      # no picture yet: the person picks it in the editor
+            pending_id = secrets.token_hex(12)
+            service.DATA.mkdir(parents=True, exist_ok=True)
+            pending_path(pending_id).write_text(json.dumps({'manifest': manifest, 'imageSize': size}))
+            return {'editorUrl': f"{base}/e/{pending_id}?k={doc_key(pending_id)}", 'state': 'waiting for the poster file',
+                    'next': 'Give editorUrl to the person. They open it and pick the same poster file once; the editable layers are built then.'}
         if not isinstance(upload_id, str) or not upload_id.isalnum() or len(upload_id) != 24:
-            raise ValueError('Give uploadId (from create_upload) or imageUrl')
-        image = upload_dir()/(upload_id+'.png')
-        if not image.is_file():
-            raise ValueError('Unknown or expired uploadId')
-        document = service.layers_poster(image, clean_manifest(args.get('manifest')))
+            raise ValueError('uploadId is not valid')
+        document = build_document(upload_id, manifest, size)
         link = f"{base}/e/{document['id']}?k={doc_key(document['id'])}"
         return {'editorUrl': link, 'documentId': document['id'], 'textLayers': len(document['layers']),
                 'photoFrames': len(document['imageFrames']),
@@ -189,7 +242,8 @@ def make_handler(base_url):
             pass
 
         def base(self):
-            return (base_url or f"http://{self.headers.get('Host', 'localhost')}").rstrip('/')
+            proto = self.headers.get('X-Forwarded-Proto', 'http').split(',')[0].strip()
+            return (base_url or f"{proto}://{self.headers.get('Host', 'localhost')}").rstrip('/')
 
         def send(self, status, body, mime='application/json', headers=None):
             data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
@@ -243,6 +297,8 @@ def make_handler(base_url):
                     doc_id = query.get('id', [''])[0]
                     if not self.key_ok(doc_id, query.get('token', [''])[0]):
                         return self.send(403, {'error': 'Invalid editor session'})
+                    if not service.doc_path(doc_id).is_file() and pending_path(doc_id).is_file():
+                        return self.send(200, {'pending': True})
                     return self.send(200, service.read_doc(doc_id))
                 file = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css'}.get(route)
                 if not file:
@@ -267,6 +323,14 @@ def make_handler(base_url):
                     if not ticket_ok(route[8:]):
                         return self.send(403, {'error': 'Upload address expired or invalid'})
                     return self.send(200, {'uploadId': store_image(self.body(MAX_BYTES))})
+                if route == '/api/pending':
+                    query = parse_qs(parts.query)
+                    pid = query.get('id', [''])[0]
+                    if not self.key_ok(pid, query.get('token', [''])[0]) or not pending_path(pid).is_file():
+                        return self.send(403, {'error': 'Invalid or used-up editor link'})
+                    record = json.loads(pending_path(pid).read_text())
+                    document = build_document(store_image(self.body(MAX_BYTES)), record['manifest'], record.get('imageSize'))
+                    return self.send(200, {'document': document, 'token': doc_key(document['id'])})
                 if route in ('/api/save', '/api/png'):
                     payload = json.loads(self.body(45_000_000))
                     token = parse_qs(parts.query).get('token', [''])[0]

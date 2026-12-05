@@ -7,7 +7,9 @@ services:
     plan: free
     healthCheckPath: /healthz
     envVars:
+      - key: HOOIMGEDIT_SECRET
+        generateValue: true  # signs editor links; keeps them valid across restarts
       - key: HOOIMGEDIT_PUBLIC_URL
-        sync: false          # set to https://<your-service>.onrender.com after the first deploy
+        sync: false          # optional: links fall back to the request's own https address
       - key: HOOIMGEDIT_API_KEY
         sync: false          # leave empty for a quick connector test; set it for anything real

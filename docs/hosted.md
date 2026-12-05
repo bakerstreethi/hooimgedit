@@ -14,7 +14,8 @@ hooimgedit serve-remote --host 0.0.0.0 --port 8080       # put TLS in front (rev
 
 1. Deploy: Render dashboard > New > Blueprint > pick this repo (`render.yaml` is included), or any host that runs the Dockerfile
    (Fly.io, Railway, a VPS with `docker run`). Port 8080, health check `/healthz`.
-2. Set `HOOIMGEDIT_PUBLIC_URL` to the service's https address (links in tool results use it).
+2. `HOOIMGEDIT_PUBLIC_URL` is optional: without it, links use the address the request came in on (https behind a proxy). Keep `HOOIMGEDIT_SECRET` fixed (the blueprint generates one), or editor links stop working after a restart.
+   Free Render instances have an ephemeral disk: uploads and saved documents are lost whenever the service sleeps, restarts or redeploys.
 3. Check it: open `https://<your-address>/healthz` (should show `{"ok": true}`).
 4. Add it to an assistant as a custom MCP connector with URL `https://<your-address>/mcp`. Static Bearer keys are not accepted by
    every platform's connector form (unverified here); for a short connector test leave `HOOIMGEDIT_API_KEY` empty and delete the
@@ -57,3 +58,11 @@ hooimgedit serve-remote --host 0.0.0.0 --port 8080       # put TLS in front (rev
 - Rendering the editor inside the chat (MCP Apps) from the hosted service; it returns a link instead.
 - The Dockerfile has not been built in CI. Platform file hand-over (ChatGPT file parameters, Gemini) is untested; the upload address is the portable route.
 - Integrated vision model that writes the manifest itself (so no assistant is needed).
+
+
+## Opening a poster without any upload from the assistant
+
+`open_poster_editor` with only `manifest` (and `imageSize`) stores the manifest and returns an editor link. The person opens it,
+picks the poster file once (`POST /api/pending`), and the service builds the layers then. This is the default because many
+assistant sandboxes cannot reach a third-party host. The editor also works on phones: tap text to type, tap a photo area to
+choose a picture, use the round handles to move or resize, and the tabs at the bottom open photos, layers and properties.

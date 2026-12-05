@@ -97,8 +97,37 @@ class RemoteTest(unittest.TestCase):
         self.assertIn('does not read server paths', body['error']['message'])
         _, body = self.tool('open_poster_editor', {'imageUrl': 'http://127.0.0.1:9/x.png', 'manifest': MANIFEST})
         self.assertIn('public host', body['error']['message'])
-        _, body = self.tool('open_poster_editor', {'uploadId': 'a'*24, 'manifest': {'recompose': 1}})
+        _, body = self.tool('open_poster_editor', {'uploadId': 'a'*24, 'manifest': MANIFEST})
         self.assertIn('expired', body['error']['message'])
+
+    def test_editor_link_without_upload_then_person_picks_the_file(self):
+        half = {'paper': [5, 190], 'texts': [{'box': [15, 145, 100, 172], 'text': 'OLD', 'align': 'left'}],
+                'photos': [{'polygon': [[10, 20], [140, 20], [140, 100], [10, 100]]}]}
+        _, body = self.tool('open_poster_editor', {'manifest': half, 'imageSize': [150, 200]})
+        link = json.loads(body['result']['content'][0]['text'])['editorUrl']
+        self.assertTrue(link.startswith(self.base+'/e/'))
+        pid = link.split('/e/')[1].split('?')[0]
+        key = link.split('k=')[1]
+        with urllib.request.urlopen(f'{self.base}/api/document?id={pid}&token={key}') as response:
+            self.assertEqual(json.loads(response.read()), {'pending': True})
+        self.assertEqual(post(f'{self.base}/api/pending?id={pid}&token=wrong', poster_bytes())[0], 403)
+        status, raw = post(f'{self.base}/api/pending?id={pid}&token={key}', poster_bytes())
+        self.assertEqual(status, 200, raw)
+        result = json.loads(raw)
+        document = result['document']
+        self.assertEqual((document['width'], document['height']), (300, 400))
+        self.assertEqual(len(document['layers']), 1)
+        # imageSize was half the real size, so the text box was scaled up 2x
+        self.assertAlmostEqual(document['layers'][0]['x'], 30, delta=12)
+        with urllib.request.urlopen(f"{self.base}/api/document?id={document['id']}&token={result['token']}") as response:
+            self.assertEqual(json.loads(response.read())['id'], document['id'])
+
+    def test_scale_manifest(self):
+        scaled = remote.scale_manifest({'paper': [10, 20], 'texts': [{'box': [1, 2, 3, 4]}],
+                                        'photos': [{'polygon': [[1, 1], [2, 2]]}]}, [100, 100], [200, 300])
+        self.assertEqual(scaled['paper'], [20, 60])
+        self.assertEqual(scaled['texts'][0]['box'], [2, 6, 6, 12])
+        self.assertEqual(scaled['photos'][0]['polygon'], [[2, 3], [4, 6]])
 
     def test_not_an_image_and_unsupported_manifest(self):
         _, body = self.tool('create_upload', {})
