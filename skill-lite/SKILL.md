@@ -40,6 +40,7 @@ Get the picture size (`python3 -c "from PIL import Image;print(Image.open('POSTE
 - `photos`: a rough outline of each photo area (`"band": 0` for an exact shape such as a circle). End a polygon above any ribbon or label that overlaps it. For `recompose`, add `"image"` (a file path) to fill it.
 - `subjects`: boxes of stickers, tags or people that lie on a photo and must stay on top (`"mode": "paper"` for paper tags, with top-level `"paper": [x, y]` at one point of plain paper; `"color"` for thin green things such as trees; `"rect"` for things the cut-out misses).
 - Read the wording yourself; do not rely on OCR.
+- **Be quick: write only what is needed.** If the person named a change, write ONLY the lines or photo areas involved (a poster with 30 lines and one wrong year needs one entry). If the request is vague, list at most the 6 to 8 largest or most important lines and photo areas, build the page, and say others can be added on request. Never transcribe a whole dense poster.
 
 ## Step 2a: hand editing page
 
