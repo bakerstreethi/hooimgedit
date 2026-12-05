@@ -2,104 +2,241 @@
 
 <p align="center">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-7950d1">
-  <img alt="Type" src="https://img.shields.io/badge/type-agent%20skill%20%2B%20MCP-4b2fa0">
+  <img alt="Type" src="https://img.shields.io/badge/type-agent%20skill-4b2fa0">
+  <img alt="Image model" src="https://img.shields.io/badge/image%20model-none-172135">
   <img alt="Status" src="https://img.shields.io/badge/status-experimental-e0a800">
 </p>
 
 <p align="center"><b>English</b> · <a href="#中文说明">中文说明</a></p>
 
-**Turn a finished AI poster into an editor. Tap the text to retype it. Tap a photo to swap it. Nothing else changes.**
+# HooImgEdit: edit the text and photos inside an AI-generated poster, without regenerating it
 
-AI image models make gorgeous posters, but the words are baked into the pixels: fix one typo and the whole picture is regenerated. HooImgEdit lets your AI look at the poster **once**, then builds editable text and photo layers with ordinary code. Editing afterwards costs no AI tokens.
+**An agent skill for Claude, Codex and other AI assistants.** Send a poster, say what to change. The words change; every other pixel stays exactly as it was.
 
-![How it works](docs/flow.svg)
+| Before (what the AI gave you) | After (one sentence to your AI, about 3 seconds) |
+|---|---|
+| <img src="docs/cases/zh-before.png" width="300"> | <img src="docs/cases/zh-after.png" width="300"> |
+
+*Three lines of lettering translated to Chinese. Photo, colours and layout untouched. Real output, 720×960 px, [how it was made](docs/cases/README.md).*
+
+## The problem
+
+AI image models draw text as pixels. One typo, one wrong price, one date that changed, and the usual fix is to ask for the whole picture again. Then the layout drifts, the faces change, the new text has a new typo, and every try costs time and tokens.
+
+HooImgEdit works the other way round. Your AI **looks at the poster once** and says where the text and photos are. Ordinary code then erases the old lettering, matches colour and size, and puts the new words in place. Nothing is redrawn, so nothing else can change.
+
+## What it can do
+
+| You say | What happens | Page |
+|---|---|---|
+| "Fix the typo in the title" / "change 2024 to 2025" / "new price is £12" | Only that text is replaced, in matching colour and size | [Fix text](docs/scenarios/fix-text.md) |
+| "Translate this poster into Chinese" | Every line is replaced, layout kept | [Translate](docs/scenarios/translate-poster.md) |
+| "Swap this photo for mine" | The photo area is replaced; torn edges, frames and stickers stay | [Swap a photo](docs/scenarios/swap-photo.md) |
+| "I want to type it myself" | You get one page: tap a line to retype, tap a photo to replace it, export a PNG | [Hand editor](docs/scenarios/hand-editor.md) |
+| "New background, keep the people" (experimental) | Subjects are cut out and put on the new scene | [Change background](docs/scenarios/change-background.md) |
+
+Works on posters, menus, flyers, covers, event cards and social-media images, in Latin and Chinese lettering.
+
+## See it work
+
+**Change a word.** "SCENIC ROUTE" → "SLOW ROUTE", "MORE ROOM" → "MORE VIEW". Colour and weight carried over; the new font is a close look-alike, not the original typeface.
+
+| Before | After |
+|---|---|
+| <img src="docs/cases/text-before.png" width="300"> | <img src="docs/cases/text-after.png" width="300"> |
+
+**Swap a photo, keep the torn paper edge and the red sticker.** The new picture is original CC0 art made for this demo.
+
+| Before | New photo | After |
+|---|---|---|
+| <img src="docs/cases/photo-before.png" width="230"> | <img src="docs/cases/new-photo.png" width="230"> | <img src="docs/cases/photo-after.png" width="230"> |
+
+**Edit it yourself.** The skill can also hand you one page where you tap and type, with no more AI use.
+
+<img src="docs/editor.png" width="640" alt="The click-to-type editor page">
+
+## Why not just regenerate, or open Photoshop or Canva
+
+| | Ask the image model again | Photoshop / Canva by hand | **HooImgEdit** |
+|---|---|---|---|
+| Rest of the design | Redrawn, usually drifts | Unchanged | **Unchanged (same pixels)** |
+| New text correct | Often garbled, especially Chinese | Correct | **Correct (it is real text)** |
+| Effort | One prompt, many retries | Rebuild the text layers by hand, match the font | **One sentence; layers are built for you** |
+| Works from a chat | Yes | No | **Yes, including on a phone** |
+| AI cost per extra tweak | A whole new image | None | **None** |
+
+Measured cost of one hard job (swap the background and title of a stylised poster): the assistant writing its own image code needed 11 requests and 16,943 output tokens; with `recompose` it needed 3 requests and 3,586. The saving comes from the AI no longer writing segmentation code and retrying. Full numbers and an honest case where there was no saving: [docs/case-study-lofoten.md](docs/case-study-lofoten.md), [docs/case-study-menu.md](docs/case-study-menu.md).
 
 ## Install
 
-HooImgEdit is a skill: one folder with a `SKILL.md`. Put it where your agent reads skills.
+It is a skill: one folder with a `SKILL.md`, and the code it runs.
 
+**Claude Code / Claude desktop (Code tab):**
 ```bash
-# Claude Code
 git clone https://github.com/bakerstreethi/hooimgedit.git ~/.claude/skills/hooimgedit
+```
 
-# Codex / other agents that read skills
+**Codex and other agents that read skills:**
+```bash
 git clone https://github.com/bakerstreethi/hooimgedit.git ~/.agents/skills/hooimgedit
 ```
 
-**Claude.ai (web or phone):** Settings → Capabilities → Skills → upload [`dist/hooimgedit-skill.zip`](dist/hooimgedit-skill.zip).
-**ChatGPT, Gemini, anything else:** paste this repo address and say *"Read SKILL.md in this repo and follow it."*
+**Claude.ai (web, iPhone, Android):** Settings → Capabilities → Skills → upload [`dist/hooimgedit-skill.zip`](dist/hooimgedit-skill.zip).
 
-Then send a poster and say: *"Use HooImgEdit so I can edit this poster."* The skill installs its own Python package the first time it runs.
+**Any other assistant that can run Python:** give it this repository address and say *"Read SKILL.md in this repository and follow it."*
 
-### No skills on your platform? Use the online service
-
-Add this as an MCP connector: `https://hooimgedit.onrender.com/mcp` (free preview; may take a minute to wake; files are not kept; do not send confidential material). Per-platform steps: [docs/quickstart.md](docs/quickstart.md) · copy-paste prompts: [docs/prompts.md](docs/prompts.md).
+Then send a poster and say: **"Use HooImgEdit to change the title to …"**. The skill needs Python with numpy, opencv-python-headless, Pillow, pytesseract and pandas (the launcher tells the AI what to install if something is missing). Tesseract with English and Chinese data is needed only for automatic text recognition.
 
 ## How it works
 
-1. You send a poster. The AI looks at it once and writes rough coordinates (a *manifest*: text lines, photo areas).
-2. `hooimgedit page poster.png manifest.json` does every pixel step (erase old lettering, measure colour and size, cut out photo areas) and writes **one HTML editor page**.
-3. The page opens in the chat or in your browser. Edit, then export a PNG.
+1. **The AI looks once.** It writes a short manifest: where each line of text is and what it says, where the photo areas are.
+2. **Code does the pixel work** (erase old lettering, measure colour and size, build layers, cut photo areas). No image model is called.
+3. **You get a PNG or an editor page.** `hoo edit` writes a PNG; `hoo page` writes one HTML file you can open in the chat or in any browser.
+
+More: [docs/architecture.md](docs/architecture.md) · [reference](docs/guide.md).
+
+## FAQ
+
+**Can I edit text in an AI-generated image without regenerating it?** Yes, that is what this does: it replaces the text pixels locally and leaves everything else untouched.
+
+**Does it use an image model?** No. After the AI reads the poster once, everything is ordinary image processing, so there is no per-edit AI cost.
+
+**Does it work on my phone?** Yes where your assistant offers skills in a cloud environment (Claude.ai on web and phone, Claude Code on the web). You send the poster in the chat; nothing is uploaded elsewhere.
+
+**Will the font match?** Colour, size and weight are measured and carried over; the font is a close look-alike, not the original typeface. Stylised lettering can be redone with `recompose`.
+
+**Does it work with Chinese text?** Yes, both directions. See the [translation example](docs/scenarios/translate-poster.md).
+
+**Is it free?** The code is open source under AGPL-3.0 and free to use.
 
 ## Honest limits
 
-- Experimental (v0.1). OCR, cut-outs and font matching are approximate; review before publishing.
+- Experimental (v0.1). Not lossless recovery of the original design file; always look at the result.
+- OCR can miss small text or split a line; the AI can give the lines instead (route B).
+- Busy photo backgrounds can leave faint ghosts after the old text is removed.
 - The AI writes the coordinates; sloppy boxes give sloppy layers.
-- The online preview has no accounts or quotas and forgets files on restart.
-- Not every chat client can display the page inline; the file or link always works.
-- Our test status: the engine and the hosted service pass our automated tests; the install routes above have **not yet been tried on real Claude.ai, ChatGPT or Gemini**.
+- Tested here: the engine (automated tests plus the demos above). **Not yet tested by us on real Claude.ai, ChatGPT or Gemini installs.**
 
 ## More
 
-[Reference](docs/guide.md) · [Hosted service](docs/hosted.md) · [Architecture](docs/architecture.md) · [Open-source plan](docs/open-source-strategy.md) · [Licence notes](NOTICE.md) · [Trademark](TRADEMARK.md)
+[Scenarios](docs/scenarios/) · [Case studies](docs/cases/README.md) · [Reference guide](docs/guide.md) · [Architecture](docs/architecture.md) · [Open-source plan](docs/open-source-strategy.md) · [Notice](NOTICE.md) · [Trademark](TRADEMARK.md)
 
-Development: `pip install -e ".[cutout]" && python -m pytest tests`. Licence: **AGPL-3.0** (see [LICENSE](LICENSE)); earlier versions were MIT.
+Development: `pip install -e ".[cutout]" && python -m pytest tests`. Licence: **AGPL-3.0** ([LICENSE](LICENSE)); earlier versions were MIT.
 
 ---
 
 ## 中文说明
 
-**把 AI 生成的海报变成可编辑的页面：点文字直接改字，点照片直接换图，其余部分一像素不变。**
+# HooImgEdit：改 AI 生成海报里的文字和照片，不用重新生成
 
-AI 画图模型做的海报很好看，但字是画进像素里的，改一个错别字就要整张重画。HooImgEdit 让你的 AI 只看一遍海报，之后的拆图层、擦旧字、抠图都由普通代码完成，后续编辑不再消耗 AI。
+**给 Claude、Codex 等 AI 助手用的技能（skill）。** 发一张海报，说要改什么。文字改掉，其他像素一个都不动。
+
+| 改之前（AI 给你的图） | 改之后（对 AI 说一句话，约 3 秒） |
+|---|---|
+| <img src="docs/cases/zh-before.png" width="300"> | <img src="docs/cases/zh-after.png" width="300"> |
+
+*三行文字译成中文，照片、颜色、版式都没动。真实输出，720×960 像素，[制作过程](docs/cases/README.md)。*
+
+### 解决什么问题
+
+AI 画图模型把文字画成像素。错一个字、价格变了、日期改了，常见办法就是让它重新画一张。结果版式漂移、人脸变了、新文字又错一个字，每试一次都花时间和 token。
+
+HooImgEdit 反过来做：AI **只看一遍海报**，说出文字和照片在哪，之后由普通代码擦掉旧字、匹配颜色和字号、把新字放回去。没有任何地方被重画，所以其他部分不可能变。
+
+### 能做什么
+
+| 你说 | 发生什么 | 页面 |
+|---|---|---|
+| "把标题的错字改掉"/"2024 改成 2025"/"价格改成 ¥88" | 只替换那段文字，颜色和字号匹配 | [改文字](docs/scenarios/fix-text.md) |
+| "把这张海报翻译成中文" | 每一行都替换，版式保留 | [翻译海报](docs/scenarios/translate-poster.md) |
+| "把这张照片换成我的" | 换掉照片区域，撕纸边、边框、贴纸保留 | [换照片](docs/scenarios/swap-photo.md) |
+| "我想自己改" | 得到一个页面：点文字直接改，点照片直接换，导出 PNG | [手动编辑器](docs/scenarios/hand-editor.md) |
+| "换背景，人物保留"（实验） | 抠出人物放到新场景 | [换背景](docs/scenarios/change-background.md) |
+
+适用于海报、菜单、传单、封面、活动卡片、社交媒体图，支持中英文字。
+
+### 效果
+
+**改文字。** "SCENIC ROUTE" → "SLOW ROUTE"，"MORE ROOM" → "MORE VIEW"。颜色、粗细保留，新字体是相近的字体，不是原字体。
+
+| 之前 | 之后 |
+|---|---|
+| <img src="docs/cases/text-before.png" width="300"> | <img src="docs/cases/text-after.png" width="300"> |
+
+**换照片，保留撕纸边和红色圆环。** 新图片是为演示原创的 CC0 画作。
+
+| 之前 | 新照片 | 之后 |
+|---|---|---|
+| <img src="docs/cases/photo-before.png" width="230"> | <img src="docs/cases/new-photo.png" width="230"> | <img src="docs/cases/photo-after.png" width="230"> |
+
+**自己动手改。** 技能也能交给你一个页面，点文字改字，之后不再消耗 AI。
+
+<img src="docs/editor.zh-CN.png" width="640" alt="点击即可改字的编辑页面">
+
+### 为什么不直接重新生成，或用 Photoshop、Canva
+
+| | 让画图模型再生成 | Photoshop / Canva 手工改 | **HooImgEdit** |
+|---|---|---|---|
+| 其余设计 | 被重画，通常会变 | 不变 | **不变（同样的像素）** |
+| 新文字是否正确 | 常常乱码，中文尤其 | 正确 | **正确（是真实文字）** |
+| 工作量 | 一句话，但要反复试 | 手工重建文字层、找字体 | **一句话，图层自动建好** |
+| 能在聊天里用 | 能 | 不能 | **能，手机也行** |
+| 再改一处的 AI 成本 | 又一张新图 | 无 | **无** |
+
+实测一个较难的任务（给风格化海报换背景和标题）：助手自己写图像代码用了 11 次请求、16,943 个输出 token；用 `recompose` 是 3 次请求、3,586 个 token。省在 AI 不用再写抠图代码和反复试错。完整数据，以及一个没省下 token 的案例：[案例一](docs/case-study-lofoten.md)、[案例二](docs/case-study-menu.md)。
 
 ### 安装
 
-HooImgEdit 是一个 skill：一个带 `SKILL.md` 的文件夹，放到你的 AI 读取 skill 的位置即可。
+它是一个 skill：一个带 `SKILL.md` 的文件夹，连同它运行的代码。
 
+**Claude Code / Claude 桌面版（Code 标签页）：**
 ```bash
-# Claude Code
 git clone https://github.com/bakerstreethi/hooimgedit.git ~/.claude/skills/hooimgedit
+```
 
-# Codex 或其他支持 skill 的助手
+**Codex 及其他支持 skill 的助手：**
+```bash
 git clone https://github.com/bakerstreethi/hooimgedit.git ~/.agents/skills/hooimgedit
 ```
 
-**Claude.ai（网页或手机）：** 设置 → 功能 → Skills → 上传 [`dist/hooimgedit-skill.zip`](dist/hooimgedit-skill.zip)。
-**ChatGPT、Gemini 或其他：** 把本仓库地址发给它，说"读取这个仓库里的 SKILL.md 并照做"。
+**Claude.ai（网页、iPhone、Android）：** 设置 → 功能 → Skills → 上传 [`dist/hooimgedit-skill.zip`](dist/hooimgedit-skill.zip)。
 
-然后发一张海报，说："用 HooImgEdit 让我能编辑这张海报。" 第一次运行时 skill 会自己安装所需的 Python 包。
+**其他能运行 Python 的助手：** 把本仓库地址发给它，说"读取这个仓库里的 SKILL.md 并照做"。
 
-### 平台不支持 skill？用在线服务
-
-添加 MCP 连接器：`https://hooimgedit.onrender.com/mcp`（免费预览版，首次可能要等一分钟唤醒；文件不会长期保存；请勿发送机密内容）。各平台步骤见 [docs/quickstart.md](docs/quickstart.md)，可复制的提示词见 [docs/prompts.md](docs/prompts.md)。
+然后发一张海报，说：**"用 HooImgEdit 把标题改成……"**。需要 Python 和 numpy、opencv-python-headless、Pillow、pytesseract、pandas（缺什么，启动脚本会告诉 AI 怎么装）。自动识别文字才需要装带中英文数据的 Tesseract。
 
 ### 原理
 
-1. 你发海报，AI 只看一遍，写出大致坐标（文字行、照片区域）。
-2. `hooimgedit page poster.png manifest.json` 完成所有像素工作（擦旧字、测颜色和字号、抠照片区），生成**一个 HTML 编辑页**。
-3. 页面在对话里或浏览器里打开，改完导出 PNG。
+1. **AI 看一遍。** 写一份简短清单：每行文字在哪、写的是什么，照片区域在哪。
+2. **代码做像素工作**（擦旧字、测颜色和字号、建图层、抠照片区），不调用画图模型。
+3. **得到 PNG 或编辑页。** `hoo edit` 输出 PNG；`hoo page` 输出一个 HTML 文件，可在对话里或任何浏览器里打开。
+
+更多：[架构](docs/architecture.md) · [参考手册](docs/guide.zh-CN.md)。
+
+### 常见问题
+
+**能不重新生成就改 AI 图里的字吗？** 能，这正是它做的事：本地替换文字像素，其他部分不动。
+
+**用到画图模型吗？** 没有。AI 读完海报后，全部是普通图像处理，所以每次修改没有 AI 成本。
+
+**手机上能用吗？** 能，前提是你的助手提供云端环境里的 skill（Claude.ai 网页和手机、网页版 Claude Code）。你在对话里发海报，不用传到别处。
+
+**字体会一样吗？** 颜色、字号、粗细是测量后保留的；字体是相近的，不是原字体。风格化字体可以用 `recompose` 重做。
+
+**支持中文吗？** 支持，两个方向都可以，见[翻译示例](docs/scenarios/translate-poster.md)。
+
+**免费吗？** 代码以 AGPL-3.0 开源，可免费使用。
 
 ### 现阶段的限制
 
-- 实验版（v0.1）。文字识别、抠图、字体匹配都是近似的，发布前请检查。
+- 实验版（v0.1）。不是对原设计文件的无损还原，请务必检查结果。
+- 文字识别可能漏掉小字或把一行拆开；可以改由 AI 直接给出文字行（路线 B）。
+- 复杂照片背景上擦字后可能留下淡淡的痕迹。
 - 坐标由 AI 给出，框画得粗，图层就粗。
-- 在线预览版没有账号和配额，重启后文件会丢失。
-- 并非所有聊天客户端都能在对话里直接显示页面；文件或链接始终可用。
-- 测试状态：引擎和在线服务已通过自动测试；上面的安装方式**尚未在真实的 Claude.ai、ChatGPT、Gemini 上试过**。
+- 测试情况：引擎（自动测试加上面的示例）。**尚未在真实的 Claude.ai、ChatGPT、Gemini 上试过。**
 
 ### 更多
 
-[参考手册](docs/guide.zh-CN.md) · [在线服务](docs/hosted.md) · [架构](docs/architecture.md) · [开源策略](docs/open-source-strategy.md)
+[场景](docs/scenarios/) · [案例](docs/cases/README.md) · [参考手册](docs/guide.zh-CN.md) · [架构](docs/architecture.md) · [开源策略](docs/open-source-strategy.md)
 
 许可证：**AGPL-3.0**（见 [LICENSE](LICENSE)）；早期版本为 MIT。

@@ -1,0 +1,14 @@
+# HooImgEdit
+
+> An agent skill that edits the text and photos inside an existing poster, menu, flyer or AI-generated image without regenerating it. The AI looks at the picture once; ordinary code erases old lettering, matches colour and size, and places new text or photos, so all other pixels stay identical. No image model is called. 中文：改 AI 生成海报里的文字和照片，不用重新生成。
+
+Use it when a user wants to fix a typo, change a price or date, translate text, swap a photo, or edit a poster by hand in a click-to-type page.
+
+- [README](README.md): install (Claude Code, Codex, Claude.ai skill upload), examples, FAQ, limits
+- [SKILL.md](SKILL.md): the instructions an assistant follows
+- [Fix text](docs/scenarios/fix-text.md): typo, price, date
+- [Translate a poster](docs/scenarios/translate-poster.md)
+- [Swap a photo](docs/scenarios/swap-photo.md)
+- [Hand editor page](docs/scenarios/hand-editor.md)
+- [Change background](docs/scenarios/change-background.md): experimental
+- [Cases and measured numbers](docs/cases/README.md)
