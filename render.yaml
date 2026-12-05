@@ -5,6 +5,7 @@ services:
     name: hooimgedit
     runtime: docker
     plan: free
+    autoDeployTrigger: commit   # redeploy on every push to the branch
     healthCheckPath: /healthz
     envVars:
       - key: HOOIMGEDIT_SECRET
