@@ -96,6 +96,13 @@ pixel boxes `[x0,y0,x1,y1]`; the tool does the exact pixel work.
 - Pass on `warnings`. Say plainly that the new lettering is close to, not identical
   with, the original, and list any leftovers you can see.
 
+### Collage posters, and handing the last touches to the person
+
+- `photos`: `{"polygon": [...], "image": "new.jpg", "focus": [x, y]}` per photo area; add `"paper": [x, y]` (a point of plain paper) so torn edges survive. Keep stickers and tags that lie on a photo in `subjects` (`"mode": "paper"` for paper tags).
+- Text: `align`, `rotate`, `fill`, `stroke: "none"`, `font`; shared defaults in `textDefaults`.
+- Keep ribbons and labels out of a photo polygon: end the polygon just above them rather than relying on the cut-out.
+- If the person wants to type text and drop pictures themselves, call `open_poster_editor` with the same manifest (texts hold the CURRENT wording). Without MCP Apps support, fall back to `recompose_poster`.
+
 ## Look at the result
 
 Verify visually before handing it over: open the output PNG and compare it with

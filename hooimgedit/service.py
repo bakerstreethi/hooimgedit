@@ -390,6 +390,9 @@ def serve(port=0):
     return server, f'http://127.0.0.1:{server.server_port}/?token={token}'
 
 
+EDITOR_URI = 'ui://hooimgedit/editor'
+APP_MIME = 'text/html;profile=mcp-app'
+
 TOOLS = [
     ('analyze_image', 'Recognize a local poster once; persist source and editable candidates.', {'path':{'type':'string'}}, ['path']),
     ('open_editor', 'Open the existing document in the local bilingual editor; no recognition.', {'id':{'type':'string'}}, ['id']),
@@ -405,6 +408,8 @@ TOOLS = [
       'output':{'type':'string','description':'Optional .png path to write; default is the data folder.'},
       'overwrite':{'type':'boolean'},
       'autoFit':{'type':'boolean','description':'Shrink new text that is longer than the old box (default true).'}}, []),
+    ('open_poster_editor', 'Show the interactive poster editor inside the chat. YOU look at the poster once and give the same kind of manifest as recompose_poster, but texts hold the CURRENT wording on the poster and photos are rough polygons; the tool builds retypable text layers and photo frames (no model call) and the host renders the editor. The user then clicks text to retype it and drops pictures onto photo frames. Hosts without MCP Apps support get a text summary only: use recompose_poster there.',
+     {'path':{'type':'string','description':'Poster image path'},'manifest':{'type':'object','description':'texts [{box,text,align?,rotate?,fill?,font?}], photos [{polygon,image?,focus?}], subjects [{box,mode?}] to keep on top of photos, paper [x,y], font, textDefaults'}}, ['path','manifest']),
     ('recompose_poster', 'Works on posters whose text is stylised and whose layout is unusual. YOU look at the poster once and give rough boxes in pixels [x0,y0,x1,y1]; the tool does the pixel work with no model call: cuts the subjects out precisely, measures the old lettering (fill, stroke, width), erases it, draws new text in that style, and can swap the whole background.',
      {'path':{'type':'string','description':'Local poster image.'},
       'subjects':{'type':'array','description':'Things to keep: {"box":[x0,y0,x1,y1],"mode":"auto"|"rect"|"color"|"paper","exclude":[[x0,y0,x1,y1]]}. One box per object or group; "color" for thin green things (tree branches), "paper" for paper labels/tags lying on a photo, "rect" for other things a saliency model misses; exclude lists leftovers of the old background.','items':{'type':'object'}},
@@ -434,11 +439,19 @@ def mcp():
             if identifier is None:
                 continue
             if method == 'initialize':
-                result = {'protocolVersion':'2025-11-25','capabilities':{'tools':{}},'serverInfo':{'name':'hooimgedit','version':'0.1.0'}}
+                result = {'protocolVersion':'2025-11-25','capabilities':{'tools':{},'resources':{}},'serverInfo':{'name':'hooimgedit','version':'0.1.0'}}
             elif method == 'ping':
                 result = {}
             elif method == 'tools/list':
-                result = {'tools':[{'name':name,'description':desc,'inputSchema':{'type':'object','properties':props,'required':required}} for name,desc,props,required in TOOLS]}
+                result = {'tools':[{'name':name,'description':desc,'inputSchema':{'type':'object','properties':props,'required':required},
+                                    **({'_meta':{'ui':{'resourceUri':EDITOR_URI}}} if name=='open_poster_editor' else {})} for name,desc,props,required in TOOLS]}
+            elif method == 'resources/list':
+                result = {'resources':[{'uri':EDITOR_URI,'name':'HooImgEdit poster editor','mimeType':APP_MIME}]}
+            elif method == 'resources/read':
+                if params.get('uri') != EDITOR_URI:
+                    raise ValueError('Unknown resource')
+                from .standalone import standalone_html
+                result = {'contents':[{'uri':EDITOR_URI,'mimeType':APP_MIME,'text':standalone_html(None),'_meta':{'ui':{'prefersBorder':True}}}]}
             elif method == 'tools/call':
                 name, args = params['name'], params.get('arguments',{})
                 if name == 'analyze_image':
@@ -474,9 +487,19 @@ def mcp():
                 elif name == 'recompose_poster':
                     manifest = {k: args[k] for k in ('subjects','texts','background','decor','outline','seed','photos','paper','font','textDefaults') if args.get(k) is not None}
                     output = recompose_poster(args['path'], manifest, args.get('output'), bool(args.get('overwrite')))
+                elif name == 'open_poster_editor':
+                    manifest = args['manifest']
+                    if not isinstance(manifest, dict):
+                        raise ValueError('manifest must be an object')
+                    document = layers_poster(args['path'], manifest)
+                    output = {'editor':'shown in the chat if the host supports MCP Apps','documentId':document['id'],
+                              'textLayers':len(document['layers']),'photoFrames':len(document['imageFrames']),'localEditor':url+'&id='+document['id']}
+                    # the document goes in _meta for the editor only, so the model never has to read 8 MB of pixels
+                    result = {'content':[{'type':'text','text':json.dumps(output,ensure_ascii=False)}],'_meta':{'hooimgedit/document':document}}
                 else:
                     raise ValueError('Unknown tool')
-                result = {'content':[{'type':'text','text':json.dumps(output,ensure_ascii=False)}]}
+                if name != 'open_poster_editor':
+                    result = {'content':[{'type':'text','text':json.dumps(output,ensure_ascii=False)}]}
             else:
                 raise ValueError('Unsupported method')
             print(json.dumps({'jsonrpc':'2.0','id':identifier,'result':result}),flush=True)

@@ -96,6 +96,14 @@ hooimgedit recompose poster.jpg manifest.json -o out.png
   of the photo stays in frame.
 - **decor**: thin doodles (sparks, snowflakes) are lifted into sprites and either
   kept where they were or re-scattered (`"mode": "scatter"`, with `area`, `count`).
+- **photos** (collage posters with torn-paper edges): `{"polygon": [...], "image": "new.jpg", "focus": [0.5, 0.3], "zoom": 1}`.
+  The polygon is rough; inside a band around it, anything that looks like the paper
+  colour (`"paper": [x, y]` samples it) is left alone, so the torn edge survives.
+  Stickers and tags that sit on a photo go in `subjects`; `"mode": "paper"` keeps a
+  paper tag by its colour when a rectangle cut-out fails.
+- **text options**: `align` (`left`/`center`), `rotate`, `fill`, `stroke` (`"none"`),
+  `strokeWidth`, `font` (`{"family": "Noto Serif CJK SC", "weight": 700}`), and
+  `textDefaults` / top-level `font` shared by all lines.
 - **outline**: `{"width": 7, "inner": {...}}` redraws a sticker edge from the subject
   mask, for when a person has been swapped. Implemented and unit-tested; not yet
   exercised on a real swap.
@@ -103,12 +111,42 @@ hooimgedit recompose poster.jpg manifest.json -o out.png
 Install the cut-out extra with `pip install "hooimgedit[cutout]"`. The first run
 downloads a 44 MB model (silueta, checksum-checked) into `<data>/models`. Without
 `onnxruntime` or without network, `recompose` still runs with box-only cut-outs and
-says so in `warnings`. MCP tool: `recompose_poster` (8 tools in total).
+says so in `warnings`. MCP tool: `recompose_poster` (9 tools in total).
 
 **Measured on one poster** ([details](docs/case-study-lofoten.md)): an assistant that
 writes its own image code used about 17k output tokens; the manifest route used about
 3k, with a result that is close but not identical, and it still leaves small
 leftovers that the assistant has to look for. Treat it as experimental.
+
+## Click-to-edit layers, and the editor inside an AI chat (experimental)
+
+The same manifest can produce **editable layers** instead of a finished PNG, so a
+person (not the model) does the last touches:
+
+```bash
+hooimgedit layers poster.png manifest.json   # texts hold the CURRENT wording
+```
+
+In the browser editor, click a text box to type in it (no model call), upload or paste
+pictures into the **Photos** tray on the left, then drag a thumbnail onto a photo
+frame (or select a frame and click a thumbnail). Stickers, tags and torn edges stay on
+top because the frame's mask excludes them.
+
+For AI platforms there are two routes, both without a local server:
+
+- `hooimgedit html DOCUMENT_ID -o editor.html` writes one self-contained page for one
+  layer document (what we published as a Claude artifact).
+- The MCP tool **`open_poster_editor`** (`path`, `manifest`) returns the layer document
+  in the result's `_meta` and declares the `ui://hooimgedit/editor` resource
+  (`text/html;profile=mcp-app`), so MCP Apps hosts can render the editor in the chat and
+  hand it any poster. The same page also opens any layer `.json` via "Open layers file".
+
+**Status:** the page and the protocol messages are covered by tests and by a mock
+host; I have *not* verified it in a real Claude or ChatGPT client. Known limits of
+sandboxed frames: downloads are blocked, so export shows the PNG to long-press/right-click
+save. Automatic layer detection for an arbitrary poster still needs the AI to write
+the manifest once; nothing in the page does OCR. See
+[the menu-poster case](docs/case-study-menu.md) for measured costs.
 
 ## Run the editor locally
 
@@ -154,7 +192,7 @@ Configure a client that supports local stdio MCP servers:
 ```
 
 Tools: `analyze_image`, `open_editor`, `read_document`, `update_text`,
-`replace_image`, `export_png`, `edit_poster` and `recompose_poster`. **`edit_poster` is the one to use
+`replace_image`, `export_png`, `edit_poster`, `recompose_poster` and `open_poster_editor`. **`edit_poster` is the one to use
 for background edits**: one call analyzes (cached), replaces text and/or photos and
 returns the PNG path, with no browser step. `export_png` now renders headlessly when
 the editor has not saved a current PNG. `open_editor` and the `editor` URL returned

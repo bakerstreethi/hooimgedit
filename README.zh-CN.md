@@ -94,6 +94,23 @@ hooimgedit recompose poster.jpg manifest.json -o out.png
 **一张海报上的实测**（[详情](docs/case-study-lofoten.md)）：AI 自己写图像代码约用 1.7 万输出
 token；清单方式约 0.3 万，结果接近但不完全相同，仍有小残留需要 AI 检查。请按实验功能看待。
 
+## 可点击编辑的图层，以及 AI 对话里的编辑器（实验性）
+
+同一份清单也可以生成**可编辑图层**，而不是直接出 PNG，让人来做最后的修改：
+
+```bash
+hooimgedit layers poster.png manifest.json   # texts 里写海报上“当前”的文字
+```
+
+浏览器编辑器里：点文字框直接打字（不调用模型）；左侧“图片”区可上传或粘贴图片，把缩略图拖到图位上，或先选中图位再点缩略图。贴纸、标签和撕边因为不在图位蒙版内，会保留在照片上方。
+
+给 AI 平台用的两种方式，都不需要本地服务：
+
+- `hooimgedit html 文档ID -o editor.html`：为一份图层文档生成单个 HTML 页面（我们用它发布过 Claude 页面）。
+- MCP 工具 **`open_poster_editor`**（`path`、`manifest`）：把图层文档放在返回值的 `_meta` 里，并声明 `ui://hooimgedit/editor` 资源（`text/html;profile=mcp-app`），支持 MCP Apps 的宿主可以在对话里显示编辑器，并传入任意海报。同一页面也可以通过“打开图层文件”打开任何图层 `.json`。
+
+**状态：** 页面和协议消息有测试和模拟宿主覆盖，但没有在真实的 Claude 或 ChatGPT 客户端里验证。沙箱页面的下载被拦截，所以导出会弹出图片，长按/右键保存。任意新海报的图层，仍然需要 AI 先写一次清单，页面本身不做 OCR。实测成本见[菜单海报案例](docs/case-study-menu.md)。
+
 ## 安装和编辑器
 
 需要 Python 3.10+。macOS 需要 Xcode Command Line Tools；Linux 需要安装

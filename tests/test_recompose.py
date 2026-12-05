@@ -169,3 +169,13 @@ class LayersTest(unittest.TestCase):
                 self.assertEqual(service.read_doc(doc['id'])['id'], doc['id'])
             finally:
                 service.DATA = old
+
+
+class StandaloneTest(unittest.TestCase):
+    def test_generic_page_and_mcp_app_resource(self):
+        from hooimgedit.standalone import standalone_html
+        page = standalone_html(None)
+        self.assertIn('ui/initialize', page)
+        self.assertIn('window.__HOO_DOC=null', page)
+        self.assertNotIn('127.0.0.1', page)          # no local server needed
+        self.assertIn('window.__HOO_DOC={', standalone_html({'id': 'x', 'width': 1, 'height': 1, 'layers': [], 'source': 'data:,'}))

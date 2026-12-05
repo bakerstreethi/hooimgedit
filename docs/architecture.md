@@ -75,6 +75,17 @@ Known weaknesses: thin structures against a pale sky (tree tops), subject boxes 
 include foreground-coloured ground, glyph shapes that only approximate hand-drawn
 lettering, and the font being fixed (a font-matching step is future work).
 
+## Layers and the in-chat editor
+
+`recompose.build_layers` reuses the recompose measurements but returns a layer document:
+text layers (measured colour, fitted font size, an inpainted patch of the old lettering)
+and photo frames (the photo polygon refined by paper colour, minus the `subjects`, as an
+alpha mask). The editor renders frames first and text above them, so text stays clickable
+over a frame's bounding box. `standalone.py` inlines the editor and, optionally, a document into
+one HTML file; with no document it waits for a layer `.json` or for an MCP Apps host to deliver
+one (`ui/initialize` handshake, then `ui/notifications/tool-result`, document in `_meta`).
+Everything after the manifest runs in the browser, with no model call.
+
 ## Source package
 
 - `hooimgedit/engine`: executable Python JSON tool, OCR host, font fitting, masks.
