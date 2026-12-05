@@ -41,22 +41,31 @@ class Protocol(unittest.TestCase):
             self.assertEqual(result.returncode,0,result.stderr)
             outputs=[json.loads(line) for line in result.stdout.splitlines()]
             self.assertEqual(outputs[0]['result']['protocolVersion'],'2025-11-25')
-            self.assertEqual(len(outputs[1]['result']['tools']),6)
+            self.assertEqual(len(outputs[1]['result']['tools']),7)
 
-    def test_real_tools_read_update_and_reject_stale_export(self):
+    def test_real_tools_read_update_and_export_headlessly(self):
+        from PIL import Image
+        import base64, io
         with tempfile.TemporaryDirectory() as data:
             identifier='b'*24
-            document={'id':identifier,'revision':1,'source':'preserved','updatedAt':1,'layers':[{'id':'t0','type':'text','text':'Original','x':1,'y':1,'w':100,'h':30,'fs':20,'weight':400,'color':'#111111'}],'imageFrames':[]}
+            source=io.BytesIO();Image.new('RGB',(200,80),'white').save(source,format='PNG')
+            source_url='data:image/png;base64,'+base64.b64encode(source.getvalue()).decode()
+            patch=io.BytesIO();Image.new('RGB',(100,30),'white').save(patch,format='PNG')
+            patch_url='data:image/png;base64,'+base64.b64encode(patch.getvalue()).decode()
+            document={'id':identifier,'revision':1,'source':source_url,'updatedAt':1,'width':200,'height':80,'layers':[{'id':'t0','type':'text','text':'Original','x':10,'y':10,'w':100,'h':30,'px':10,'py':10,'pw':100,'ph':30,'patch':patch_url,'fs':20,'font':'sans-serif','weight':400,'color':'#111111'}],'imageFrames':[]}
             Path(data,identifier+'.json').write_text(json.dumps(document))
             calls=[('read_document',{'id':identifier}),('update_text',{'id':identifier,'layerId':'t0','patch':{'text':'Updated','color':'#b74b2a'}}),('open_editor',{'id':identifier}),('export_png',{'id':identifier})]
             messages=[{'jsonrpc':'2.0','id':i+1,'method':'tools/call','params':{'name':name,'arguments':args}} for i,(name,args) in enumerate(calls)]
-            result=subprocess.run([sys.executable,'-m','hooimgedit.service','mcp'],input='\n'.join(map(json.dumps,messages))+'\n',text=True,capture_output=True,env={**os.environ,'HOOIMGEDIT_DATA':data},timeout=10)
+            result=subprocess.run([sys.executable,'-m','hooimgedit.service','mcp'],input='\n'.join(map(json.dumps,messages))+'\n',text=True,capture_output=True,env={**os.environ,'HOOIMGEDIT_DATA':data},timeout=20)
             outputs=[json.loads(line) for line in result.stdout.splitlines()]
             self.assertEqual(json.loads(outputs[1]['result']['content'][0]['text'])['layers'][0]['text'],'Updated')
             self.assertIn('127.0.0.1',outputs[2]['result']['content'][0]['text'])
-            self.assertIn('save/export',outputs[3]['error']['message'])
+            exported=json.loads(outputs[3]['result']['content'][0]['text'])
+            self.assertEqual(exported['source'],'headless')
+            self.assertTrue(Path(exported['path']).read_bytes().startswith(b'\x89PNG'))
             persisted=json.loads(Path(data,identifier+'.json').read_text())
-            self.assertEqual(persisted['source'],'preserved')
+            self.assertEqual(persisted['source'],source_url)
             self.assertEqual(persisted['revision'],2)
+            self.assertEqual(persisted['layers'][0]['originalText'],'Original')
 
 if __name__=='__main__':unittest.main()

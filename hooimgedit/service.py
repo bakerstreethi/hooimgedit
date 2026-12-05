@@ -5,10 +5,13 @@ supplied to a tool. HTTP clients cannot choose arbitrary filesystem paths.
 """
 import argparse
 import base64
+import difflib
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import sys
@@ -107,6 +110,173 @@ def summary(doc):
         'imageFrames': [{k:l.get(k) for k in ('id','x','y','w','h','mask','origin')} for l in doc.get('imageFrames',[])]}
 
 
+TEXT_STYLE_KEYS = {'text','x','y','w','h','fs','font','weight','color','align','lineHeight','letterSpacing','rotation'}
+
+
+class EditError(ValueError):
+    """A headless edit could not be applied; ``candidates`` lists the layers to choose from."""
+    def __init__(self, message, candidates=None):
+        super().__init__(message)
+        self.candidates = candidates or []
+
+
+def _squash(text):
+    return ''.join(c for c in str(text).casefold() if not c.isspace())
+
+
+def _candidates(layers):
+    return [{'id': l['id'], 'text': l['text']} for l in layers]
+
+
+def text_layers(doc):
+    return [l for l in doc['layers'] if l.get('type', 'text') == 'text']
+
+
+def find_layer(doc, find):
+    """Locate the one text layer a user means: exact, then contained, then approximate."""
+    layers = text_layers(doc)
+    needle = _squash(find)
+    if not needle:
+        raise EditError('Empty search text', _candidates(layers))
+    for mode, hits in (('exact', [l for l in layers if _squash(l['text']) == needle]),
+                       ('substring', [l for l in layers if needle in _squash(l['text'])])):
+        if len(hits) == 1:
+            return hits[0], mode
+        if hits:
+            raise EditError(f'"{find}" matches several text layers; pick one by layer id', _candidates(hits))
+    scored = sorted(((difflib.SequenceMatcher(None, needle, _squash(l['text'])).ratio(), l) for l in layers), key=lambda p: -p[0])
+    if scored and scored[0][0] >= .6 and (len(scored) == 1 or scored[0][0]-scored[1][0] >= .1):
+        return scored[0][1], 'approximate'
+    raise EditError(f'No text layer matches "{find}"', _candidates(layers))
+
+
+def set_text(layer, text, style=None, autofit=True):
+    """Local text edit: keep the original text so rendering can reuse its baseline."""
+    if not isinstance(text, str) or len(text) > 2000:
+        raise EditError('Invalid text')
+    layer.setdefault('originalText', layer['text'])
+    layer['text'] = text
+    layer.update({k: v for k, v in (style or {}).items() if k in TEXT_STYLE_KEYS and k != 'text'})
+    if style and ('font' in style or 'weight' in style):
+        layer.pop('fontFace', None)
+    layer['changed'] = True
+    layer['autoFit'] = bool(autofit)
+
+
+def set_frame_image(frame, path):
+    from PIL import Image
+    image = Image.open(Path(path).expanduser()).convert('RGB')
+    if max(image.size) > 4096:
+        image.thumbnail((4096, 4096))
+    out = io.BytesIO()
+    image.save(out, format='PNG')
+    frame.update(source='data:image/png;base64,'+base64.b64encode(out.getvalue()).decode(), changed=True)
+
+
+def apply_edits(doc, edits=(), images=(), autofit=True):
+    """Apply replacements to ``doc`` in place; return what changed, never guessing silently."""
+    pristine = {c['id']: c['text'] for c in _candidates(text_layers(doc))}
+    try:
+        return _apply_edits(doc, edits, images, autofit)
+    except EditError as error:
+        # The whole batch is rejected; show the texts as they were, not half-applied.
+        error.candidates = [dict(c, text=pristine.get(c['id'], c.get('text'))) if 'text' in c else c for c in error.candidates]
+        raise
+
+
+def _apply_edits(doc, edits, images, autofit):
+    report = {'changed': [], 'warnings': []}
+    for edit in edits:
+        if not isinstance(edit, dict):
+            raise EditError('Each edit must be an object')
+        style = {k: v for k, v in edit.items() if k in TEXT_STYLE_KEYS and k != 'text'}
+        if 'layer' in edit:
+            layer = next((l for l in text_layers(doc) if l['id'] == edit['layer']), None)
+            if layer is None:
+                raise EditError(f"No text layer with id {edit['layer']}", _candidates(text_layers(doc)))
+            new, mode = edit.get('text'), 'id'
+        else:
+            find, replace = edit.get('find'), edit.get('replace')
+            if not isinstance(find, str) or not isinstance(replace, str):
+                raise EditError('An edit needs "find" and "replace" (or "layer" and "text")')
+            layer, mode = find_layer(doc, find)
+            old = layer['text']
+            if mode == 'substring':
+                loose = re.compile(r'\s*'.join(re.escape(c) for c in find if not c.isspace()), re.I)
+                new, hits = loose.subn(lambda _: replace, old, count=1)
+                if not hits:
+                    new = replace
+            else:
+                new = replace
+            if mode == 'approximate':
+                report['warnings'].append(f'"{find}" only approximately matched layer {layer["id"]} ("{old}"); check the result.')
+        before = layer['text']
+        from .render import estimate_weight, source_ink
+        if not layer.get('fitScore') and 'color' not in style:
+            # Font fitting failed (typically small or low-contrast text): take the colour from the source pixels.
+            colour = source_ink(doc, layer)[1]
+            if colour:
+                layer['color'] = colour
+            if '\n' not in before and layer.get('fs') == layer.get('h'):
+                # fs was left equal to the ink height; convert ink height to an em size by glyph shape.
+                ratio = .92 if re.search(r'[⺀-鿿가-힯]', before) else .93 if re.search('[gjpqy]', before) else .72
+                layer['fs'] = round(layer['h']/ratio)
+            report['warnings'].append(f'Layer {layer["id"]} ("{before}"): font could not be matched; size and style are approximate. Check it, or pass color/fs/weight.')
+        if 'weight' not in style and not layer.get('weightChecked') and not layer.get('fontFace') and (layer.get('weight') or 400) == 400:
+            layer['weight'] = estimate_weight(doc, layer)  # judged on the original text, before the edit
+            layer['weightChecked'] = True
+        set_text(layer, new, style, autofit)
+        report['changed'].append({'layer': layer['id'], 'from': before, 'to': new, 'match': mode})
+    for item in images:
+        frame = next((f for f in doc.get('imageFrames', []) if f['id'] == item.get('frame')), None)
+        if frame is None:
+            raise EditError(f"No image frame with id {item.get('frame')}",
+                            [{'id': f['id']} for f in doc.get('imageFrames', [])])
+        set_frame_image(frame, item['path'])
+        report['changed'].append({'frame': frame['id'], 'from': 'photo', 'to': str(item['path'])})
+    return report
+
+
+def export_document(doc, output=None, overwrite=False):
+    """Render the document headlessly; default location is <data>/exports, never a model-chosen path."""
+    from .render import render_document
+    png, warnings = render_document(doc)
+    if output is None:
+        path = DATA/'exports'/f"{doc['id']}-r{doc['revision']}.png"
+    else:
+        path = Path(output).expanduser().resolve()
+        if path.suffix.lower() != '.png':
+            raise ValueError('Output must be a .png file')
+        if not path.parent.is_dir():
+            raise ValueError(f'Folder does not exist: {path.parent}')
+        if path.exists() and not overwrite:
+            raise ValueError(f'{path} already exists; choose another name or allow overwrite')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with LOCK:
+        path.write_bytes(png)
+    return {'path': str(path), 'revision': doc['revision'], 'source': 'headless', 'warnings': warnings}
+
+
+def edit_poster(path=None, doc_id=None, edits=(), images=(), output=None, overwrite=False, autofit=True):
+    """One call for the whole background flow: analyze (cached) → edit → render PNG."""
+    if bool(path) == bool(doc_id):
+        raise ValueError('Give exactly one of path (a new poster) or id (an analyzed document)')
+    if path:
+        source = Path(path).expanduser().resolve()
+        if source.stat().st_size > 12000000:
+            raise ValueError('Image too large')
+        doc = analyze_bytes(base64.b64encode(source.read_bytes()).decode())
+    else:
+        doc = read_doc(doc_id)
+    if not edits and not images:
+        return {'id': doc['id'], 'edited': False, 'layers': summary(doc)['layers'], 'imageFrames': summary(doc)['imageFrames']}
+    report = apply_edits(doc, edits, images, autofit)
+    doc = save_doc(doc)
+    exported = export_document(doc, output, overwrite)
+    return {'id': doc['id'], 'edited': True, 'output': exported['path'], 'revision': doc['revision'],
+            'changed': report['changed'], 'warnings': report['warnings']+exported['warnings']}
+
+
 def serve(port=0):
     token = secrets.token_urlsafe(32)
     class Handler(BaseHTTPRequestHandler):
@@ -185,7 +355,15 @@ TOOLS = [
     ('read_document', 'Read compact editable metadata without image bytes.', {'id':{'type':'string'}}, ['id']),
     ('update_text', 'Update text/style/geometry locally; no model call.', {'id':{'type':'string'},'layerId':{'type':'string'},'patch':{'type':'object'}}, ['id','layerId','patch']),
     ('replace_image', 'Replace a detected image frame, retaining its mask and border overlay.', {'id':{'type':'string'},'frameId':{'type':'string'},'path':{'type':'string'}}, ['id','frameId','path']),
-    ('export_png', 'Return the saved browser PNG path. Save in the editor first; never silently export stale layers.', {'id':{'type':'string'}}, ['id']),
+    ('export_png', 'Export the current document as a PNG. Uses the editor-saved PNG when it is current, otherwise renders headlessly; never returns stale layers.', {'id':{'type':'string'}}, ['id']),
+    ('edit_poster', 'Background edit in one call, no browser and no model call: analyze (cached) a local poster or reopen a document, replace text and/or photos, and render a PNG. With no edits it only lists the layers.',
+     {'path':{'type':'string','description':'Local poster image to analyze (or give id).'},
+      'id':{'type':'string','description':'Existing document ID (or give path).'},
+      'edits':{'type':'array','description':'Text changes: {"find":"old text or part of it","replace":"new text"} or {"layer":"t1","text":"new text"}; optional style keys color, fs, align, font, weight.','items':{'type':'object'}},
+      'images':{'type':'array','description':'Photo swaps: {"frame":"image-0","path":"/local/new.png"}.','items':{'type':'object'}},
+      'output':{'type':'string','description':'Optional .png path to write; default is the data folder.'},
+      'overwrite':{'type':'boolean'},
+      'autoFit':{'type':'boolean','description':'Shrink new text that is longer than the old box (default true).'}}, []),
 ]
 
 
@@ -222,25 +400,22 @@ def mcp():
                     doc = read_doc(args['id'])
                     if name == 'update_text':
                         layer = next(l for l in doc['layers'] if l['id']==args['layerId'])
-                        allowed = {'text','x','y','w','h','fs','font','weight','color','align','lineHeight','letterSpacing','rotation'}
-                        layer.update({k:v for k,v in args['patch'].items() if k in allowed})
-                        if 'font' in args['patch'] or 'weight' in args['patch']: layer.pop('fontFace',None)
-                        layer['changed'] = True
+                        patch = args['patch']
+                        set_text(layer, patch.get('text', layer['text']), patch, autofit=patch.get('autoFit', layer.get('autoFit', False)))
                     else:
                         frame = next(l for l in doc.get('imageFrames',[]) if l['id']==args['frameId'])
-                        from PIL import Image
-                        import io
-                        image = Image.open(Path(args['path']).expanduser()).convert('RGB')
-                        if max(image.size)>4096:
-                            image.thumbnail((4096,4096))
-                        out=io.BytesIO();image.save(out,format='PNG')
-                        frame.update(source='data:image/png;base64,'+base64.b64encode(out.getvalue()).decode(),changed=True)
+                        set_frame_image(frame, args['path'])
                     output = summary(save_doc(doc))
                 elif name == 'export_png':
                     doc = read_doc(args['id']);path=DATA/(doc['id']+'.png')
-                    if not path.exists() or path.stat().st_mtime < doc['updatedAt']:
-                        raise ValueError('Open editor and save/export the current revision first')
-                    output = {'path':str(path),'revision':doc['revision']}
+                    if path.exists() and path.stat().st_mtime >= doc['updatedAt']:
+                        output = {'path':str(path),'revision':doc['revision'],'source':'editor'}
+                    else:
+                        output = export_document(doc)
+                elif name == 'edit_poster':
+                    output = edit_poster(args.get('path'), args.get('id'), args.get('edits',[]), args.get('images',[]),
+                                         args.get('output'), bool(args.get('overwrite')), args.get('autoFit', True))
+                    output['editor'] = url+'&id='+output['id']
                 else:
                     raise ValueError('Unknown tool')
                 result = {'content':[{'type':'text','text':json.dumps(output,ensure_ascii=False)}]}
@@ -248,19 +423,78 @@ def mcp():
                 raise ValueError('Unsupported method')
             print(json.dumps({'jsonrpc':'2.0','id':identifier,'result':result}),flush=True)
         except Exception as error:
-            print(json.dumps({'jsonrpc':'2.0','id':identifier,'error':{'code':-32602,'message':str(error)}}),flush=True)
+            message=str(error)
+            if getattr(error,'candidates',None):
+                message+=' Candidates: '+json.dumps(error.candidates,ensure_ascii=False)
+            print(json.dumps({'jsonrpc':'2.0','id':identifier,'error':{'code':-32602,'message':message}}),flush=True)
     server.shutdown()
 
 
-def main():
-    parser=argparse.ArgumentParser()
-    parser.add_argument('command',choices=['serve','mcp'],nargs='?',default='serve')
-    parser.add_argument('--port',type=int,default=0)
-    args=parser.parse_args()
+def cli_json(value, status=0):
+    print(json.dumps(value,ensure_ascii=False),flush=True)
+    return status
+
+
+def build_parser():
+    parser=argparse.ArgumentParser(prog='hooimgedit',description='Edit text and photos in an AI-generated poster without regenerating it.')
+    parser.add_argument('--port',type=int,default=0,help='port for the editor when no command is given')
+    commands=parser.add_subparsers(dest='command')
+    serve_cmd=commands.add_parser('serve',help='open the local browser editor (default)')
+    serve_cmd.add_argument('--port',type=int,default=0)
+    serve_cmd.add_argument('--doc',help='document ID to open directly')
+    commands.add_parser('mcp',help='run the stdio MCP server')
+    analyze_cmd=commands.add_parser('analyze',help='recognize a poster once and list its editable layers (JSON)')
+    analyze_cmd.add_argument('image')
+    edit_cmd=commands.add_parser('edit',help='background edit: change text/photos and write a new PNG, no browser')
+    edit_cmd.add_argument('image',help='poster image, or a document ID from `analyze`')
+    edit_cmd.add_argument('-r','--replace',nargs=2,action='append',metavar=('OLD','NEW'),default=[],
+                          help='replace OLD (a whole line or part of one) with NEW; repeatable')
+    edit_cmd.add_argument('-l','--layer',nargs=2,action='append',metavar=('ID','TEXT'),default=[],help='set a layer by ID, e.g. -l t1 "New title"')
+    edit_cmd.add_argument('-i','--image-frame',nargs=2,action='append',metavar=('FRAME','PHOTO'),default=[],help='swap a detected photo frame, e.g. -i image-0 new.jpg')
+    edit_cmd.add_argument('-o','--output',help='output .png (default: <image>-edited.png)')
+    edit_cmd.add_argument('--no-fit',action='store_true',help='do not shrink text that is longer than the original')
+    render_cmd=commands.add_parser('render',help='render an already-edited document to PNG')
+    render_cmd.add_argument('id')
+    render_cmd.add_argument('-o','--output')
+    return parser
+
+
+def run_edit(args):
+    is_doc=bool(re.fullmatch(r'[0-9a-f]{24}',args.image)) and not Path(args.image).exists()
+    edits=[{'find':a,'replace':b} for a,b in args.replace]+[{'layer':a,'text':b} for a,b in args.layer]
+    images=[{'frame':a,'path':b} for a,b in args.image_frame]
+    output=args.output
+    if output is None and not is_doc:
+        source=Path(args.image).expanduser().resolve()
+        output=str(source.with_name(source.stem+'-edited.png'))
+    if output and not is_doc and Path(output).expanduser().resolve()==Path(args.image).expanduser().resolve():
+        raise ValueError('Output must differ from the input image')
+    return edit_poster(None if is_doc else args.image, args.image if is_doc else None, edits, images, output, True, not args.no_fit)
+
+
+def main(argv=None):
+    args=build_parser().parse_args(argv)
     DATA.mkdir(parents=True,exist_ok=True)
-    if args.command=='mcp':
+    command=args.command or 'serve'
+    if command=='mcp':
         return mcp()
+    try:
+        if command=='analyze':
+            source=Path(args.image).expanduser().resolve()
+            return cli_json(summary(analyze_bytes(base64.b64encode(source.read_bytes()).decode())))
+        if command=='edit':
+            return cli_json(run_edit(args))
+        if command=='render':
+            return cli_json(export_document(read_doc(args.id),args.output,True))
+    except (ValueError,OSError,KeyError) as error:
+        failure={'error':str(error)}
+        if getattr(error,'candidates',None):
+            failure['candidates']=error.candidates
+        return cli_json(failure,1)
     server,url=serve(args.port)
+    if getattr(args,'doc',None):
+        read_doc(args.doc)
+        url+='&id='+args.doc
     print(url,flush=True)
     try:
         server.serve_forever()
@@ -269,4 +503,4 @@ def main():
 
 
 if __name__=='__main__':
-    main()
+    sys.exit(main())

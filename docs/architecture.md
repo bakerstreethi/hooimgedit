@@ -20,10 +20,39 @@ a tool and a saved document; a new autonomous agent is not required.
    on every turn. Export refuses a stale PNG after an MCP change; reopen and save
    in the editor. Editor entry restores saved data, never triggers cleanup.
 
+## Background mode
+
+The same saved document can be edited and rendered with no browser. `edit_poster`
+(MCP) and `hooimgedit edit` (CLI) analyze a poster (cached by pixels), apply text and
+photo replacements to the document in memory, save it as a new revision, and render a
+PNG with `hooimgedit/render.py`. Either every replacement in a call is applied or none.
+
+1. **Match.** A replacement names text, not coordinates. `find_layer` tries an exact
+   line, then a part of one line, then a close approximation (always reported). Any
+   ambiguity or miss raises `EditError` carrying candidate layers, never a guess.
+2. **Edit.** `set_text` stores `originalText` once, then updates `text` and sets
+   `changed`. Before the first edit of a layer, two things are estimated from the
+   immutable source pixels: regular or bold (ink density of the source against real
+   renderings of both weights) and, when the recognizer's font fit failed, colour and
+   em size. A layer without a fit is reported as a warning.
+3. **Render.** Same recipe as the browser export: source, patches of changed layers
+   at their original boxes, then changed text and photos. Differences are deliberate:
+   the first baseline is derived from the ink top of `originalText`, so new text sits
+   where the old one sat; letter spacing is applied; `autoFit` layers shrink (down to
+   half size) rather than wrap or clip, and warn. Fonts come from `$HOOIMGEDIT_FONTS`,
+   `<data>/fonts`, then fontconfig, then a short list of system fallbacks.
+4. **Write.** Exports go to `<data>/exports` unless a new `.png` path is given;
+   existing files are not overwritten without an explicit flag.
+
+The renderer is a second implementation of the compositing recipe (the first lives in
+`web/app.js`), so the two can differ by a pixel. The browser editor stays the reference
+for manual work; `export_png` prefers its saved PNG when that is current.
+
 ## Source package
 
 - `hooimgedit/engine`: executable Python JSON tool, OCR host, font fitting, masks.
-- `hooimgedit/service.py`: durable documents, loopback HTTP and stdio MCP adapter.
+- `hooimgedit/service.py`: durable documents, layer matching and edits, CLI, loopback HTTP and stdio MCP adapter.
+- `hooimgedit/render.py`: headless compositor (Pillow) used by background mode.
 - `hooimgedit/web`: small bilingual DOM editor and browser PNG renderer.
 - `skills/hooimgedit`: decisions and verification rules for a calling assistant.
 - `examples`: original source artwork; no commercial template library.

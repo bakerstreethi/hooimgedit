@@ -1,35 +1,110 @@
 ---
 name: hooimgedit
-description: Turn an existing raster poster into locally editable text and photo-frame candidates with HooImgEdit's actual OCR tool and browser editor, or edit a saved HooImgEdit document without regenerating the poster.
+description: Edit text or swap photos in an existing poster / social-media image (usually AI-generated) without regenerating it. Use when the user has an image and asks to change a headline, a word, a price, a date, a caption or a colour in it, or to replace a photo in it — "把标题改成…", "把图上的…改成…", "改个字", "换一张图", "change the text on this poster", "fix the typo in the image" — or to open it for hand editing. Runs a local tool; no image model, so the rest of the design stays pixel-identical.
 ---
 
 # HooImgEdit
 
-Use the installed `hooimgedit` MCP server or `hooimgedit serve`. Installation and
-runtime requirements are in [the project README](../../README.md).
+Local tool for raster posters: recognize text once, then edit text and detected
+photo frames locally and export a PNG. **It never calls an image model**, so a
+one-word change does not regenerate (or redraw, or garble) the rest of the image.
 
-For a new poster, call `analyze_image` with the user-selected local path. It runs
-OCR and real local-font rendering, then saves an immutable source and candidate
-layers. Record detection provenance; source manifests can verify content but do
-not prove recognition. This release never calls an image model.
+Use the installed `hooimgedit` MCP server, or the `hooimgedit` command. Installation
+and runtime requirements are in [the project README](../../README.md). If neither is
+available, say so and give the install steps from the README; do not fall back to
+regenerating the image with a model unless the user asks for that.
 
-Call `open_editor` with the returned document ID. The link opens the minimal local
-editor; it is not a hosted app or an embedded MCP App. Keep the MCP process running
-while the browser is open. Reopen saved documents rather than reanalyzing them.
+## When to use it
 
-Use `read_document` for compact metadata, `update_text` for text/style/geometry,
-and `replace_image` for detected photo frames. These are ordinary local edits;
-do not spend model tokens on each keystroke or rerun cleanup on navigation.
-Open/reload the editor after external tool changes. Save/export in the browser
-before calling `export_png`; stale cached PNGs are explicitly rejected.
+Use it when **all** of these hold:
 
-Preserve untouched source pixels. Keep cleanup patches at the original glyph
-location when moving text. Keep the alpha mask fixed to the photo frame and its
-border decoration separate from the replacement photo. Candidate fonts may differ
-from the source: generated raster text does not carry reliable font metadata.
+- there is a finished image the user wants to keep (generated or supplied), and
+- the change is to text in it, a colour of that text, or a photo inside it.
 
-Verify visually: unchanged source, all visible text including small labels,
-baseline/line breaks, original-location repair, moved/resized text, masked photo
-replacement, reopened document and full-size PNG. Complex masks, handwriting,
-photo-background repair and exact font identity remain review items. Never label
-manual coordinates or example drawing geometry as automatic OCR results.
+Do **not** use it to restyle, recompose, add objects, change the background, or
+make a new design: those need generation or a design tool. If the user asks for
+both ("change the title, and make the sky pink"), do the text here and say plainly
+what this tool does not cover.
+
+## Background mode (default): one call, no browser
+
+For a text or photo change, call **`edit_poster`** (or `hooimgedit edit`) once:
+
+```json
+{"path": "/local/poster.png",
+ "edits": [{"find": "MAKE ROOM", "replace": "慢下来"}],
+ "images": [{"frame": "image-0", "path": "/local/new-photo.png"}]}
+```
+
+- `find` is the text as it appears in the image — a whole line or just the part
+  to change. Only the matched part is replaced. Use `{"layer": "t3", "text": "…"}`
+  when the layer ID is known. Add `color`, `fs`, `align`, `weight` only when the
+  user asks for that style change.
+- Send every change for one poster in **one** call: it is all-or-nothing.
+- Pass the image **path** the user gave (or the file attached to the chat). Do not
+  read the image yourself and do not paste image bytes into any call; the result
+  is compact JSON.
+- First call analyzes the poster (up to a minute on CPU) and caches it by pixels;
+  later calls on the same image are instant.
+
+Read the result before answering:
+
+- `output` is the new PNG. Send that file to the user.
+- `changed` lists what was replaced; check each `from → to` is what the user meant.
+- `warnings` must be passed on, briefly and in plain words. Typical ones: a
+  font could not be matched for a small layer, the new text was shrunk, an
+  approximate match was used. Never hide them and never call the result verified.
+- On failure the error lists `candidates` (layer IDs and their text). Pick the right
+  one only if it is unambiguous from the user's request; otherwise ask the user
+  which line they meant, quoting the candidates.
+
+If the user gave no edit but asks what can be changed, call `edit_poster` without
+`edits` (or `analyze_image`) and answer from the layer list.
+
+The same poster remembers earlier edits. To change a line that was already
+changed, `find` its **current** text. To start from a different baseline, edit the
+exported PNG as a new poster.
+
+## Look at the result
+
+Verify visually before handing it over: open the output PNG and compare it with
+the original. Check the changed lines for position, weight, colour and overflow,
+that no old glyph fragments remain, and that untouched areas are unchanged. If a
+line looks wrong, adjust it (`fs`, `color`, `weight`, `align`, or a shorter text)
+and call again, or offer editor mode. State anything that still looks off.
+
+Known limits you should expect on the output: Linux + Tesseract can miss small
+text or split a line (the missed part stays in the pixels), complex or photo
+backgrounds can leave faint ghosts after text removal, and the matched font is a
+look-alike, not the font the image was made with.
+
+## Editor mode: when the user wants to adjust by hand
+
+Offer it when the user wants to move things, pick a photo by eye, or fine-tune
+after a background edit. `edit_poster` and `open_editor` return an `editor` URL
+(local, tokenized; it works only while the MCP process runs and only on the
+user's own machine). Tell the user to open it; do not claim it is a hosted app
+or an embedded view. Unsaved browser work is saved with **Save**; afterwards
+`export_png` returns the editor's PNG when it is current, and renders headlessly
+otherwise. Reopen saved documents rather than reanalyzing them.
+
+Command-line equivalents: `hooimgedit analyze IMG`, `hooimgedit edit IMG -r OLD NEW`,
+`hooimgedit serve --doc ID`.
+
+## Decisions to keep
+
+- Preserve untouched source pixels. Cleanup patches stay at the original glyph
+  location, even when text is moved or resized.
+- Keep a photo's alpha mask fixed to its frame and its border decoration separate
+  from the replacement photo.
+- Do not rewrite wording the user did not ask to change, and do not "fix" their
+  text, translation or spelling in passing.
+- Never label manual coordinates, example drawing geometry or a guessed match as
+  automatic recognition. Report how a layer was matched (`match`).
+- Do not spend model tokens per keystroke or per tweak; one `edit_poster` call per
+  batch of changes. Navigation and reopening never rerun OCR or cleanup.
+- Never write the output over the user's original image. The tool refuses to
+  overwrite an existing file unless `overwrite` is set; do not set it unasked.
+
+Complex masks, handwriting, photo-background repair and exact font identity remain
+review items; see the README's limits.

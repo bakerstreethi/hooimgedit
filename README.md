@@ -14,7 +14,57 @@ regenerating the whole poster for every change.
 
 ![Local bilingual editor with automatically recognized original demo artwork](docs/editor.png)
 
-## Run locally
+## Two ways to work
+
+| | **Background mode** | **Editor mode** |
+|---|---|---|
+| Driven by | an AI assistant (Skill / MCP) or one command | you, in the browser |
+| Interface | none: old text → new text in, PNG out | local editor: click, type, drag, drop a photo |
+| Best for | "change the headline to …", many variants of one poster | fine layout, choosing photos by eye |
+| Model calls | none (the assistant sends one short request) | none |
+
+Both work on the same saved document, so a background edit can be opened in the
+editor afterwards (`hooimgedit serve --doc <id>`) for hand adjustment.
+
+## Background mode (no browser)
+
+```bash
+# Recognize once (cached), replace text, write a new PNG next to the original:
+hooimgedit edit poster.png -r "MAKE ROOM" "慢下来" -r "SLOW DAYS" "好日子"
+# Choose the output, set a layer by ID, swap a detected photo frame:
+hooimgedit edit poster.png -l t1 "New title" -i image-0 new-photo.jpg -o out.png
+# List what is editable (layer IDs, text, geometry; no image bytes):
+hooimgedit analyze poster.png
+```
+
+Every command prints one JSON object (`output`, `changed`, `warnings`; on failure
+`error` plus the `candidates` to choose from) so an assistant can read it cheaply.
+
+- **Matching.** `-r OLD NEW` finds the text layer by exact line, then by a part of
+  a line (only that part is replaced: `SLOW DAYS` inside `FOR SLOW DAYS` gives
+  `FOR 好日子`), then by close approximation (reported as a warning). An ambiguous
+  or missing match fails and lists the layers, instead of guessing.
+- **All or nothing.** If any replacement in one call cannot be applied, none is
+  saved.
+- **Looks like the original.** New text sits on the baseline of the old text, keeps
+  its colour, and picks regular or bold by comparing the original's ink density.
+  Text longer than the old box is shrunk (to at most half size) unless you pass
+  `--no-fit`; a warning says when that happened or when it still does not fit.
+- **Honest about weak spots.** When the recognizer could not match a font (small or
+  low-contrast text), the edit still runs with colour and size taken from the
+  source, and a warning tells the caller to check that layer.
+- **Documents remember edits.** Analysis is cached by image pixels. Running `edit`
+  on the *original* poster again continues from the earlier edits, so refer to the
+  current text. Edit the exported PNG instead to treat it as a new poster.
+- **Fonts.** Installed fonts are used. Put brand fonts (`.ttf`, `.otf`, `.ttc`
+  named like the font family) in `$HOOIMGEDIT_FONTS` or `<data folder>/fonts`; they
+  are searched first. Chinese text needs a CJK font such as Noto Sans CJK.
+
+The headless renderer (`hooimgedit/render.py`) follows the same recipe as the
+editor's PNG export, but it is a separate implementation, so a PNG from background
+mode can differ by a pixel or two from one exported in the browser.
+
+## Run the editor locally
 
 Python 3.10+; macOS with Xcode Command Line Tools, or Linux with Tesseract and the
 language packs you need (`eng`, `chi_sim` by default). Installed fonts are used for
@@ -58,16 +108,33 @@ Configure a client that supports local stdio MCP servers:
 ```
 
 Tools: `analyze_image`, `open_editor`, `read_document`, `update_text`,
-`replace_image`, `export_png`. The server returns a browser editor URL; this is
-not an iframe integration with every AI platform. The process must stay running.
+`replace_image`, `export_png` and `edit_poster`. **`edit_poster` is the one to use
+for background edits**: one call analyzes (cached), replaces text and/or photos and
+returns the PNG path, with no browser step. `export_png` now renders headlessly when
+the editor has not saved a current PNG. `open_editor` and the `editor` URL returned
+by `edit_poster` give a browser editor for manual fine-tuning; this is not an iframe
+integration with every AI platform. The process must stay running while it is open.
 Protocol target: MCP `2025-11-25`, newline-delimited JSON-RPC over stdio.
 Only explicitly supplied local image paths are read. A client can install the
 included `skills/hooimgedit` folder in its own skill directory; installing the
 Skill alone does not install Python or start the tool server.
 
-Example request: “Use HooImgEdit to change the headline in this poster, keep the
-rest of the design, and let me replace the photo locally.” Read compact metadata
-rather than sending full image bytes back into a model on each edit.
+Example request: “Use HooImgEdit to change the headline in this poster to …, keep
+the rest of the design.” The assistant calls `edit_poster` once; the result carries
+compact metadata, never image bytes, so each edit costs a few hundred tokens rather
+than a regenerated image. `output`, if given, must be a new `.png` path (existing
+files are not overwritten unless `overwrite` is set); the default is the data
+folder.
+
+`edit_poster` arguments (all optional except one of `path` / `id`):
+
+```json
+{"path": "/local/poster.png",
+ "edits": [{"find": "MAKE ROOM", "replace": "慢下来"},
+           {"layer": "t3", "text": "New caption", "color": "#21483f"}],
+ "images": [{"frame": "image-0", "path": "/local/new-photo.png"}],
+ "output": "/local/poster-v2.png", "autoFit": true}
+```
 
 ## What it does today
 
@@ -91,6 +158,12 @@ hand-drawn effects inside a new photo are **not** regenerated automatically.
 No cloud multi-user sync, production auth, general undo history, or remote GPU
 service is included. macOS behavior is exercised; Linux fallback and Windows
 compatibility require further end-to-end validation.
+
+Linux with Tesseract is rougher than macOS with Apple Vision: small or low-contrast
+text can be missed or split (a visible fragment of a line may stay in the original
+pixels) and font fitting may fail for it. Background mode reports such layers as
+warnings; review them before publishing. Everything runs on your own machine;
+there is no hosted or multi-user service yet.
 
 ## Examples and ownership
 
