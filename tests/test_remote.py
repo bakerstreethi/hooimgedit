@@ -221,15 +221,17 @@ if __name__ == '__main__':
 class PageCommandTest(unittest.TestCase):
     def test_page_writes_self_contained_html(self):
         import io, contextlib
-        from PIL import Image
+        from PIL import Image, ImageDraw
         with tempfile.TemporaryDirectory() as t:
             old, service.DATA = service.DATA, Path(t)
             try:
-                img = Path(t)/'p.png'; Image.new('RGB', (300, 400), '#ddd').save(img)
+                img = Path(t)/'p.png'; pic = Image.new('RGB', (300, 400), '#ddd'); ImageDraw.Draw(pic).rectangle([40, 300, 190, 335], fill='black'); pic.save(img)
                 m = Path(t)/'m.json'; m.write_text(json.dumps({'paper': [10, 380], 'texts': [{'box': [30, 290, 200, 345], 'text': 'OLD'}]}))
                 out = Path(t)/'o.html'
-                with contextlib.redirect_stdout(io.StringIO()):
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
                     service.main(['page', str(img), str(m), '-o', str(out), '--image-size', '300', '400'])
+                self.assertTrue(out.exists(), buf.getvalue())
                 html = out.read_text()
                 self.assertIn('window.__HOO_DOC=', html); self.assertIn('OLD', html)
             finally:
