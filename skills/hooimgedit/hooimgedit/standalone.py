@@ -67,6 +67,7 @@ def standalone_html(document=None):
     app = app.replace("localStorage.setItem('hooimgedit-language',language);", "try{localStorage.setItem('hooimgedit-language',language)}catch(e){}", 1)
     html = (WEB/'index.html').read_text()
     body = html[:html.index('<script>')]
+    body = body.replace('<style>html{visibility:hidden}</style>', '')
     css = (WEB/'style.css').read_text()
     app += BRIDGE
     body = body.replace('<link id="css" rel="stylesheet">', '<style>'+css+'#empty{margin:80px auto;max-width:420px;text-align:center;color:#5b6475;line-height:1.7}</style>')
