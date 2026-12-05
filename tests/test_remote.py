@@ -236,3 +236,22 @@ class PageCommandTest(unittest.TestCase):
                 self.assertIn('window.__HOO_DOC=', html); self.assertIn('OLD', html)
             finally:
                 service.DATA = old
+
+
+class PastedQrTest(unittest.TestCase):
+    def test_pasted_qr_still_scans(self):
+        try:
+            import qrcode, cv2, numpy as np
+        except ImportError:
+            self.skipTest('qrcode not installed')
+        import json, subprocess, sys, tempfile
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            qrcode.make('https://example.com/x1', border=4).convert('RGB').resize((240, 240)).save(tmp/'qr.png')
+            cv2.imwrite(str(tmp/'poster.png'), np.full((960, 720, 3), (180, 150, 110), 'uint8'))
+            (tmp/'m.json').write_text(json.dumps({'photos': [{'polygon': [[400, 700], [640, 700], [640, 940], [400, 940]], 'image': str(tmp/'qr.png'), 'band': 0}]}))
+            subprocess.run([sys.executable, str(root/'hoo.py'), 'recompose', str(tmp/'poster.png'), str(tmp/'m.json'), '-o', str(tmp/'out.png')], check=True, capture_output=True)
+            value, _, _ = cv2.QRCodeDetector().detectAndDecode(cv2.imread(str(tmp/'out.png')))
+            self.assertEqual(value, 'https://example.com/x1')
