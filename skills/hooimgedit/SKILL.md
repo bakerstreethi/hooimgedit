@@ -14,7 +14,7 @@ license: AGPL-3.0-or-later
 compatibility: Needs python3 with numpy, opencv-python-headless and Pillow. Runs offline; reads only the files it is given and writes only the output it is told to. Works in chat hosts with a code sandbox and in local coding agents.
 metadata:
   author: bakerstreethi
-  version: "0.3"
+  version: "0.4"
   repository: https://github.com/bakerstreethi/hooimgedit
 ---
 
