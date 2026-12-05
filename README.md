@@ -226,6 +226,8 @@ HooImgEdit 反过来做：AI **只看一遍海报**，说出文字和照片在�
 | Claude Code | `/plugin marketplace add bakerstreethi/hooimgedit` | [说明](docs/install/claude-code.md) |
 | Cursor、Copilot、Gemini CLI 等 | `npx skills add bakerstreethi/hooimgedit` | [说明](docs/install/other-agents.md) |
 
+The skill is a copy made at install time and does not update itself; the hosted service does. How to update each: [docs/updating.md](docs/updating.md).
+
 装好后发图并说要改什么。需要 Python 和 numpy、opencv-python-headless、Pillow。这是精简版（无网页服务、不联网）；带自动文字识别的完整包见 [docs/SKILL-full.md](docs/SKILL-full.md)。重建文件夹和 zip：`python3 scripts/build_skill.py`。
 
 ### 原理
