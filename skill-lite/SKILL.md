@@ -86,6 +86,14 @@ Returns JSON with `output` (send that file) and `warnings` (pass them on in plai
 
 For a new background behind people, add `"background": {"path": "scene.jpg", "focus": [0.9, 0.5]}` and a `subjects` box per person or object to keep; add `decor` (`{"source": [x0,y0,x1,y1], "mode": "keep"}`) to carry sparks or snowflakes over, and `outline` after swapping a person.
 
+## Always say which path you used
+
+The person cannot see the machinery, so name it in plain words, in the person's language:
+
+- **First line, before any command:** "用 HooImgEdit 处理（只改你要的地方，不重新生成图片）：<what you will change>，输出<成品图 / 编辑器>。" / "Using HooImgEdit (only the part you asked for changes, nothing is regenerated): <change>; I will return <a finished image / the editor>."
+- **Last lines, after the result:** one line "路径：HooImgEdit skill → <edit / recompose / page> → <PNG / 编辑器>", then the finished PNG as a file, then the editor link (or `layers.json` plus the editor page) so they can keep changing it.
+- If you did NOT use HooImgEdit (for example a new image was generated), say so in one line and why.
+
 ## Check before handing over
 
 Open the output and compare it with the original: changed lines (position, weight, colour, overflow), no old glyph fragments, untouched areas unchanged. If something old remains (ground, a wall), add a small `exclude` box touching ONLY the leftover (a box overlapping a subject erases part of it). If a correction makes it worse, go back to the previous manifest. Say plainly that new lettering is close to, not identical with, the original font, and list anything still off.
