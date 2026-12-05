@@ -1,6 +1,6 @@
 ---
 name: hooimgedit
-description: Edit text or swap photos inside an existing poster, menu, flyer, cover or social-media image (usually AI-generated) WITHOUT regenerating it, so the rest of the design stays pixel-identical. Use when the user has an image and wants to change a headline, fix a typo or garbled lettering, translate the text, update a price, date or phone number, swap a photo, replace the background, or edit the picture by hand in a click-to-type editor. Triggers include "改图上的字", "把标题改成…", "AI 生成的海报错别字", "换价格 / 换日期", "换一张照片", "海报翻译成中文", "fix the typo in this image", "change the text on this poster", "edit text in AI-generated image", "swap the photo in this poster". Not for restyling or creating a new design.
+description: Edit an existing poster, flyer, menu, cover, event card or social-media image (usually AI-generated) without regenerating it: change or fix text, translate it, update a price, date or phone number, swap a photo or the background, or open it for hand editing, keeping every other pixel identical. USE THIS WHENEVER the user attaches or mentions a finished image and wants to edit, modify, adjust, fix, translate or localise it, even with no detail ("edit this poster", "我要编辑这张海报", "改一下这张图", "修改海报", "这张图能改吗", "帮我改图上的字", "海报有错别字", "把年份/价格/日期改一下", "换一张照片", "翻译成中文/英文", "change the text on this image", "fix the typo in this poster", "swap the photo"). If the request is vague, still use it: look at the picture, list the editable text lines and photo areas, then ask what to change. Do not use it to design a new image or restyle one from scratch.
 ---
 
 # HooImgEdit
@@ -16,6 +16,8 @@ Run everything from this skill's folder: `python3 hoo.py <command> ...` (called 
 | Change a few words, a price, a date; translate the text | **A. `hoo edit`** (one command, PNG out) |
 | Type/drag by hand, swap photos by eye, keep tweaking | **B. `hoo page`** (one HTML editor page) |
 | Stylised lettering OCR cannot read, or a new background behind people/objects | **C. `hoo recompose`** (experimental) |
+
+If the request is vague ("edit this poster"), do not ask first: look at the picture, tell the person in one short list which text lines and photo areas can be changed, then ask what they want changed.
 
 Do **not** use this to restyle, add new objects or make a new design.
 

@@ -85,7 +85,7 @@ git clone https://github.com/bakerstreethi/hooimgedit.git ~/.agents/skills/hooim
 
 **Any other assistant that can run Python:** give it this repository address and say *"Read SKILL.md in this repository and follow it."*
 
-Then send a poster and say: **"Use HooImgEdit to change the title to …"**. The skill needs Python with numpy, opencv-python-headless, Pillow, pytesseract and pandas (the launcher tells the AI what to install if something is missing). Tesseract with English and Chinese data is needed only for automatic text recognition.
+Then send a poster and just say what you want ("change 2024 to 2026", "edit this poster"). The skill is chosen automatically; if your assistant does not pick it, add "use HooImgEdit". The skill needs Python with numpy, opencv-python-headless, Pillow, pytesseract and pandas (the launcher tells the AI what to install if something is missing). Tesseract with English and Chinese data is needed only for automatic text recognition.
 
 ## How it works
 
@@ -203,7 +203,7 @@ git clone https://github.com/bakerstreethi/hooimgedit.git ~/.agents/skills/hooim
 
 **其他能运行 Python 的助手：** 把本仓库地址发给它，说"读取这个仓库里的 SKILL.md 并照做"。
 
-然后发一张海报，说：**"用 HooImgEdit 把标题改成……"**。需要 Python 和 numpy、opencv-python-headless、Pillow、pytesseract、pandas（缺什么，启动脚本会告诉 AI 怎么装）。自动识别文字才需要装带中英文数据的 Tesseract。
+然后发一张海报，直接说需求就行（"把 2024 改成 2026"、"我要编辑这张海报"）。skill 会被自动选中；如果助手没选，再加一句"用 HooImgEdit"。需要 Python 和 numpy、opencv-python-headless、Pillow、pytesseract、pandas（缺什么，启动脚本会告诉 AI 怎么装）。自动识别文字才需要装带中英文数据的 Tesseract。
 
 ### 原理
 
