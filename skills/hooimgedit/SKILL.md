@@ -21,10 +21,11 @@ Use it when **all** of these hold:
 - there is a finished image the user wants to keep (generated or supplied), and
 - the change is to text in it, a colour of that text, or a photo inside it.
 
-Do **not** use it to restyle, recompose, add objects, change the background, or
-make a new design: those need generation or a design tool. If the user asks for
-both ("change the title, and make the sky pink"), do the text here and say plainly
-what this tool does not cover.
+For stylised lettering, or to swap the whole background behind people or objects
+that stay, use **`recompose_poster`** (below; experimental). Do **not** use either
+tool to restyle, add new objects, or make a new design: those need generation or a
+design tool. If the user asks for both ("change the title, and make the sky pink"),
+do the text here and say plainly what this tool does not cover.
 
 ## Background mode (default): one call, no browser
 
@@ -64,6 +65,36 @@ If the user gave no edit but asks what can be changed, call `edit_poster` withou
 The same poster remembers earlier edits. To change a line that was already
 changed, `find` its **current** text. To start from a different baseline, edit the
 exported PNG as a new poster.
+
+## Recompose: stylised lettering, swapped backgrounds (experimental)
+
+Use `recompose_poster` (or `hooimgedit recompose poster.jpg manifest.json`) when OCR
+cannot read the lettering, or the background must change while people or objects stay.
+Unlike `edit_poster`, **you look at the poster once** and write a manifest of rough
+pixel boxes `[x0,y0,x1,y1]`; the tool does the exact pixel work.
+
+```json
+{"path": "/local/poster.jpg",
+ "subjects": [{"box": [140,770,585,1185]}, {"box": [640,600,885,1175], "mode": "color"}],
+ "texts": [{"box": [190,88,715,455], "styleBox": [195,95,700,205], "text": "New\ntitle"}],
+ "background": {"path": "/local/scene.jpg", "focus": [0.96, 0.5]},
+ "decor": [{"source": [90,50,830,470], "mode": "keep"}]}
+```
+
+- One box per subject or group; use `"mode": "color"` for trees and other thin green
+  things, `"rect"` for other things the cut-out misses. Boxes may be rough.
+- `box` is the old lettering, `styleBox` one clean line to copy the look from, `place`
+  where the new text goes. Lines are split on `\n`.
+- `focus` ([0..1, 0..1]) decides which part of the new photo stays in frame: pick the
+  part that sits well behind the subjects.
+- Add `decor` to carry sparks and snowflakes to the new background. After swapping a
+  person, add `outline` so the sticker edge follows the new shape.
+- **Look at the output** and compare with the original. If something old remains
+  (a patch of ground, a wall), give a small `exclude` box that touches **only** the
+  leftover; a box that overlaps a subject erases part of it. If the result got worse,
+  go back to the previous manifest instead of piling on fixes.
+- Pass on `warnings`. Say plainly that the new lettering is close to, not identical
+  with, the original, and list any leftovers you can see.
 
 ## Look at the result
 

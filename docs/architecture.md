@@ -48,6 +48,33 @@ The renderer is a second implementation of the compositing recipe (the first liv
 `web/app.js`), so the two can differ by a pixel. The browser editor stays the reference
 for manual work; `export_png` prefers its saved PNG when that is current.
 
+## Recompose
+
+`hooimgedit/recompose.py` does not use the layer document. It takes a poster plus a
+manifest written by the host AI and returns a PNG in one pass. The split is deliberate:
+the AI supplies *what is where* (a handful of rough boxes, a string, a focus point);
+the tool supplies *the exact pixels*.
+
+1. **Subjects.** A saliency model (silueta, ONNX, 44 MB, downloaded once and checksum
+   pinned) gives a soft prior. The prior, the interior of closed white sticker outlines
+   and the sure-foreground core seed one GrabCut run. `rect` and `color` subjects run in
+   their own GrabCut so their colours do not leak into the others' models. `exclude`
+   boxes force background. Without the model the same code runs from boxes alone.
+2. **Text.** In the style box, pixels far from the surrounding backdrop are lettering;
+   the fill is the median colour of its eroded interior, the stroke the dominant rim
+   colour, the stroke width rim area over fill perimeter. The old text mask is inpainted
+   (when the background is kept) and new text is fitted into `place` with PIL.
+3. **Decor.** A 41 px median blur estimates the paper without thin strokes; connected
+   components of the difference become RGBA sprites (old backdrop removed from soft
+   edges). They are pasted back in place or re-scattered with a seeded RNG, away from
+   subjects and text.
+4. **Compose.** Background (cover-fit with focus/zoom) or the original with text erased,
+   decor, subjects through a lightly feathered mask, optional redrawn outline, text.
+
+Known weaknesses: thin structures against a pale sky (tree tops), subject boxes that
+include foreground-coloured ground, glyph shapes that only approximate hand-drawn
+lettering, and the font being fixed (a font-matching step is future work).
+
 ## Source package
 
 - `hooimgedit/engine`: executable Python JSON tool, OCR host, font fitting, masks.

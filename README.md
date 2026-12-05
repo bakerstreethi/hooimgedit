@@ -64,6 +64,52 @@ The headless renderer (`hooimgedit/render.py`) follows the same recipe as the
 editor's PNG export, but it is a separate implementation, so a PNG from background
 mode can differ by a pixel or two from one exported in the browser.
 
+## Recompose a stylised poster (experimental)
+
+Background mode works when the poster's text is ordinary and the layout is regular.
+For stylised lettering, sticker-style cut-outs and doodles, `recompose` takes a
+different route: **the AI looks at the poster once and writes a short manifest of
+rough boxes; the tool does all pixel work with no further model call.**
+
+```bash
+hooimgedit recompose poster.jpg manifest.json -o out.png
+```
+
+```json
+{"subjects": [{"box": [140,770,585,1185]},
+              {"box": [640,600,885,1175], "mode": "color"}],
+ "texts":    [{"box": [190,88,715,455], "styleBox": [195,95,700,205],
+               "text": "冬天去罗浮敦\n过圣诞", "place": [90,110,810,420]}],
+ "background": {"path": "scene.jpg", "focus": [0.96, 0.5]},
+ "decor":    [{"source": [90,50,830,470], "mode": "keep"}]}
+```
+
+- **subjects**: things to keep, one rough box each. The tool cuts them out precisely
+  (a small saliency model as a prior, the white sticker outline as a cue, GrabCut to
+  refine). `mode: "rect"` / `"color"` handle things the prior misses (props, tree
+  branches); `exclude` removes leftovers of the old background.
+- **texts**: `box` is the old lettering; `styleBox` is one clean line to copy from.
+  The tool measures fill, stroke colour and stroke width, erases the old text
+  (inpainting) and draws the new text in that style. It uses an installed CJK font, so
+  the glyph shapes are *close*, not identical, to hand-drawn lettering.
+- **background**: replaces everything except the subjects. `focus` chooses which part
+  of the photo stays in frame.
+- **decor**: thin doodles (sparks, snowflakes) are lifted into sprites and either
+  kept where they were or re-scattered (`"mode": "scatter"`, with `area`, `count`).
+- **outline**: `{"width": 7, "inner": {...}}` redraws a sticker edge from the subject
+  mask, for when a person has been swapped. Implemented and unit-tested; not yet
+  exercised on a real swap.
+
+Install the cut-out extra with `pip install "hooimgedit[cutout]"`. The first run
+downloads a 44 MB model (silueta, checksum-checked) into `<data>/models`. Without
+`onnxruntime` or without network, `recompose` still runs with box-only cut-outs and
+says so in `warnings`. MCP tool: `recompose_poster` (8 tools in total).
+
+**Measured on one poster** ([details](docs/case-study-lofoten.md)): an assistant that
+writes its own image code used about 17k output tokens; the manifest route used about
+3k, with a result that is close but not identical, and it still leaves small
+leftovers that the assistant has to look for. Treat it as experimental.
+
 ## Run the editor locally
 
 Python 3.10+; macOS with Xcode Command Line Tools, or Linux with Tesseract and the
@@ -108,7 +154,7 @@ Configure a client that supports local stdio MCP servers:
 ```
 
 Tools: `analyze_image`, `open_editor`, `read_document`, `update_text`,
-`replace_image`, `export_png` and `edit_poster`. **`edit_poster` is the one to use
+`replace_image`, `export_png`, `edit_poster` and `recompose_poster`. **`edit_poster` is the one to use
 for background edits**: one call analyzes (cached), replaces text and/or photos and
 returns the PNG path, with no browser step. `export_png` now renders headlessly when
 the editor has not saved a current PNG. `open_editor` and the `editor` URL returned

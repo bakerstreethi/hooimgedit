@@ -56,6 +56,44 @@ hooimgedit analyze poster.png
 后台渲染器（`hooimgedit/render.py`）与编辑器的 PNG 导出遵循同一套方法，但是
 独立实现，所以与浏览器导出的 PNG 可能有一两个像素的差别。
 
+## 重组艺术字海报（实验性）
+
+后台模式适合文字规整、版式规则的海报。对艺术字、贴纸风抠图、涂鸦装饰，`recompose`
+换了一条路：**AI 看一遍海报，写出一份只含粗略框的清单；之后所有像素工作由工具完成，
+不再调用模型。**
+
+```bash
+hooimgedit recompose poster.jpg manifest.json -o out.png
+```
+
+```json
+{"subjects": [{"box": [140,770,585,1185]},
+              {"box": [640,600,885,1175], "mode": "color"}],
+ "texts":    [{"box": [190,88,715,455], "styleBox": [195,95,700,205],
+               "text": "冬天去罗浮敦\n过圣诞", "place": [90,110,810,420]}],
+ "background": {"path": "scene.jpg", "focus": [0.96, 0.5]},
+ "decor":    [{"source": [90,50,830,470], "mode": "keep"}]}
+```
+
+- **subjects**：要保留的主体，每个给一个粗框。工具用小型显著性模型作先验、白色贴纸描边作
+  线索，再用 GrabCut 精修得到像素级边缘。`mode: "rect"` / `"color"` 处理先验漏掉的东西
+  （道具、树枝）；`exclude` 用来排除旧背景的残留。
+- **texts**：`box` 是旧文字，`styleBox` 是用来取样式的一行干净文字。工具量出填充色、描边色
+  和描边宽度，擦掉旧字（修复），再按该样式写新字。使用的是本机已安装的中日韩字体，所以字形
+  只是**接近**手绘字，不会完全相同。
+- **background**：替换主体以外的全部内容，`focus` 指定照片保留哪一部分。
+- **decor**：把火花、雪花这类细线条涂鸦提成小贴纸，原位保留，或重新随机撒布
+  （`"mode": "scatter"`，配合 `area`、`count`）。
+- **outline**：`{"width": 7, "inner": {...}}` 按主体蒙版重画贴纸描边，用于换人之后。已实现并有
+  单元测试，尚未在真实换人案例上验证。
+
+安装抠图依赖：`pip install "hooimgedit[cutout]"`。首次运行会下载 44 MB 模型（silueta，带校验）
+到 `<数据目录>/models`。没有 `onnxruntime` 或没有网络时，`recompose` 仍可运行，只用框内抠图，
+并在 `warnings` 里说明。MCP 工具名：`recompose_poster`（现共 8 个工具）。
+
+**一张海报上的实测**（[详情](docs/case-study-lofoten.md)）：AI 自己写图像代码约用 1.7 万输出
+token；清单方式约 0.3 万，结果接近但不完全相同，仍有小残留需要 AI 检查。请按实验功能看待。
+
 ## 安装和编辑器
 
 需要 Python 3.10+。macOS 需要 Xcode Command Line Tools；Linux 需要安装
@@ -88,7 +126,7 @@ AI 模型；再次打开已有底稿也不会重新清理。首次本地 OCR 和
 ```
 
 工具包括识别图片、打开编辑器、读取精简图层信息、更新文字、替换图位、导出 PNG，
-以及 **`edit_poster`**。后台改图请用 `edit_poster`：一次调用完成识别（有缓存）、
+`recompose_poster`，以及 **`edit_poster`**。后台改图请用 `edit_poster`：一次调用完成识别（有缓存）、
 替换文字或照片并返回 PNG 路径，不需要浏览器。`export_png` 在编辑器没有保存当前
 PNG 时会自动无界面渲染。`open_editor` 以及 `edit_poster` 返回的 `editor` 链接可用于
 手动微调；MCP 进程运行期间链接可用。它是本机浏览器界面，尚非所有平台内嵌的
