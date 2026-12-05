@@ -41,7 +41,7 @@ class Protocol(unittest.TestCase):
             self.assertEqual(result.returncode,0,result.stderr)
             outputs=[json.loads(line) for line in result.stdout.splitlines()]
             self.assertEqual(outputs[0]['result']['protocolVersion'],'2025-11-25')
-            self.assertEqual(len(outputs[1]['result']['tools']),7)
+            self.assertEqual(len(outputs[1]['result']['tools']),8)
 
     def test_real_tools_read_update_and_export_headlessly(self):
         from PIL import Image

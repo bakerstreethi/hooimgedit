@@ -278,6 +278,30 @@ def edit_poster(path=None, doc_id=None, edits=(), images=(), output=None, overwr
             'changed': report['changed'], 'warnings': report['warnings']+exported['warnings']}
 
 
+def recompose_poster(path, manifest, output=None, overwrite=False):
+    """Subjects/texts/background from a manifest: cut out subjects, restyle text, optionally swap the background."""
+    from .recompose import recompose
+    from .render import find_font
+    source = Path(path).expanduser().resolve()
+    if not source.is_file() or source.stat().st_size > 12000000:
+        raise ValueError('Poster must be an existing image under 12 MB')
+    if not isinstance(manifest, dict):
+        raise ValueError('manifest must be an object with subjects / texts / background')
+    png, report = recompose(source, manifest, DATA, find_font)
+    if output is None:
+        output = str(DATA/'exports'/f"{source.stem}-{hashlib.sha1(png).hexdigest()[:8]}.png")
+    target = Path(output).expanduser().resolve()
+    if target.suffix.lower() != '.png':
+        raise ValueError('Output must be a .png file')
+    if target == source:
+        raise ValueError('Output must differ from the input image')
+    if target.exists() and not overwrite:
+        raise ValueError(f'{target} already exists; choose another name or allow overwrite')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(png)
+    return {'output': str(target), **report}
+
+
 def serve(port=0):
     token = secrets.token_urlsafe(32)
     class Handler(BaseHTTPRequestHandler):
@@ -365,6 +389,13 @@ TOOLS = [
       'output':{'type':'string','description':'Optional .png path to write; default is the data folder.'},
       'overwrite':{'type':'boolean'},
       'autoFit':{'type':'boolean','description':'Shrink new text that is longer than the old box (default true).'}}, []),
+    ('recompose_poster', 'Works on posters whose text is stylised and whose layout is unusual. YOU look at the poster once and give rough boxes in pixels [x0,y0,x1,y1]; the tool does the pixel work with no model call: cuts the subjects out precisely, measures the old lettering (fill, stroke, width), erases it, draws new text in that style, and can swap the whole background.',
+     {'path':{'type':'string','description':'Local poster image.'},
+      'subjects':{'type':'array','description':'Things to keep: {"box":[x0,y0,x1,y1],"mode":"auto"|"rect"}. One box per object or group; use mode "rect" for things a saliency model misses (trees, props).','items':{'type':'object'}},
+      'texts':{'type':'array','description':'Lettering to replace: {"box":[x0,y0,x1,y1] tight around the OLD text,"text":"new text, use \\n for lines","place":[x0,y0,x1,y1] optional, where to draw the new text (default: the old box)}.','items':{'type':'object'}},
+      'background':{'type':'string','description':'Optional local image that replaces everything except subjects (cover-fitted).'},
+      'output':{'type':'string','description':'Optional .png path; default is the data folder.'},
+      'overwrite':{'type':'boolean'}}, ['path']),
 ]
 
 
@@ -417,6 +448,9 @@ def mcp():
                     output = edit_poster(args.get('path'), args.get('id'), args.get('edits',[]), args.get('images',[]),
                                          args.get('output'), bool(args.get('overwrite')), args.get('autoFit', True))
                     output['editor'] = url+'&id='+output['id']
+                elif name == 'recompose_poster':
+                    manifest = {k: args[k] for k in ('subjects','texts','background') if args.get(k)}
+                    output = recompose_poster(args['path'], manifest, args.get('output'), bool(args.get('overwrite')))
                 else:
                     raise ValueError('Unknown tool')
                 result = {'content':[{'type':'text','text':json.dumps(output,ensure_ascii=False)}]}
@@ -454,6 +488,10 @@ def build_parser():
     edit_cmd.add_argument('-i','--image-frame',nargs=2,action='append',metavar=('FRAME','PHOTO'),default=[],help='swap a detected photo frame, e.g. -i image-0 new.jpg')
     edit_cmd.add_argument('-o','--output',help='output .png (default: <image>-edited.png)')
     edit_cmd.add_argument('--no-fit',action='store_true',help='do not shrink text that is longer than the original')
+    recompose_cmd=commands.add_parser('recompose',help='cut out subjects, restyle text and/or swap the background from a manifest')
+    recompose_cmd.add_argument('image')
+    recompose_cmd.add_argument('manifest',help='JSON file or inline JSON: {"subjects":[{"box":[..]}],"texts":[{"box":[..],"text":".."}],"background":"scene.jpg"}')
+    recompose_cmd.add_argument('-o','--output',help='output .png (default: <image>-recomposed.png)')
     render_cmd=commands.add_parser('render',help='render an already-edited document to PNG')
     render_cmd.add_argument('id')
     render_cmd.add_argument('-o','--output')
@@ -485,9 +523,14 @@ def main(argv=None):
             return cli_json(summary(analyze_bytes(base64.b64encode(source.read_bytes()).decode())))
         if command=='edit':
             return cli_json(run_edit(args))
+        if command=='recompose':
+            text=args.manifest
+            manifest=json.loads(text if text.lstrip().startswith('{') else Path(text).expanduser().read_text())
+            source=Path(args.image).expanduser().resolve()
+            return cli_json(recompose_poster(args.image,manifest,args.output or str(source.with_name(source.stem+'-recomposed.png')),True))
         if command=='render':
             return cli_json(export_document(read_doc(args.id),args.output,True))
-    except (ValueError,OSError,KeyError) as error:
+    except (ValueError,OSError,KeyError,json.JSONDecodeError) as error:
         failure={'error':str(error)}
         if getattr(error,'candidates',None):
             failure['candidates']=error.candidates
