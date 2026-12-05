@@ -69,32 +69,16 @@ Measured cost of one hard job (swap the background and title of a stylised poste
 
 ## Install
 
-It is a skill: one self-contained folder (`skills/hooimgedit/`) with a `SKILL.md` and the code it runs. Pick the line that matches where you use AI:
+One skill, one install line per platform. Pick yours:
 
-**Coding agents (Claude Code, Codex, Cursor, Copilot, Gemini CLI and more): one command**
-```bash
-npx skills add bakerstreethi/hooimgedit
-```
-or, with the GitHub CLI: `gh skill install bakerstreethi/hooimgedit`. Both copy the skill into the right folder for your agent. *(These are the standard installers of the open Agent Skills ecosystem; we have not yet run them against this repository ourselves, so tell us if one fails.)*
+| Where you use AI | How | Guide |
+|---|---|---|
+| ChatGPT desktop app (Codex) | `npx skills add bakerstreethi/hooimgedit` | [guide](docs/install/chatgpt-desktop-codex.md) |
+| ChatGPT web / mobile, Claude.ai | upload [`hooimgedit-skill.zip`](https://github.com/bakerstreethi/hooimgedit/raw/main/dist/hooimgedit-skill.zip) | [guide](docs/install/chatgpt-web-claude-ai.md) |
+| Claude Code | `/plugin marketplace add bakerstreethi/hooimgedit` | [guide](docs/install/claude-code.md) |
+| Cursor, Copilot, Gemini CLI, others | `npx skills add bakerstreethi/hooimgedit` | [guide](docs/install/other-agents.md) |
 
-**Claude.ai and ChatGPT (web, iPhone, Android): upload once**
-Download [`dist/hooimgedit-skill.zip`](https://github.com/bakerstreethi/hooimgedit/raw/main/dist/hooimgedit-skill.zip) and upload it in the skills settings (ChatGPT: Plugins, Skills). Updating means uploading the new zip.
-
-**Claude Code plugin marketplace**
-```
-/plugin marketplace add bakerstreethi/hooimgedit
-/plugin install hooimgedit@hooimgedit
-```
-
-**Manual, any agent that reads `SKILL.md`:** copy the folder `skills/hooimgedit/` into that agent's skills folder (for example `~/.claude/skills/`, `~/.codex/skills/`, `.agents/skills/` in a project). The format is the open [Agent Skills](https://agentskills.io) standard: a folder named like the skill, with `SKILL.md` (`name`, `description`) plus its files; nothing is specific to one vendor.
-
-**What we have actually run:** the skill folder copied to a fresh location and run with `python3 -I hoo.py recompose|page` (works); the front matter checked against the standard by a test on every change. **Not yet run by us:** `npx skills add`, `gh skill install`, the Claude Code marketplace, and uploads to Claude.ai / ChatGPT / Gemini. If one fails, send us the error text.
-
-**A `git clone` alone is not an install.** It only copies files; an assistant sees them only if they sit in the folder it reads skills from, and a chat sandbox forgets them when the conversation ends.
-
-This is the **lean build**: pure Python, no web server, no network, no subprocess, so a host can approve it. It builds the editor page (`page`) or a PNG (`recompose`) from the positions your AI writes. The automatic text recognition (`edit`, needs Tesseract) is in the full package: `pip install .` then `hooimgedit edit`; its instructions are in [docs/SKILL-full.md](docs/SKILL-full.md).
-
-Then send a picture and just say what you want ("change 2024 to 2026", "edit this poster"). The skill is chosen automatically; if your assistant does not pick it, add "use HooImgEdit". It needs Python with numpy, opencv-python-headless and Pillow; if one is missing, the launcher tells the AI the `pip install` line. Rebuild the folder and the zip with `python3 scripts/build_skill.py`.
+Then send a picture and say what to change. It needs Python with numpy, opencv-python-headless and Pillow. This is the lean build (no web server, no network); the full package with automatic text recognition is described in [docs/SKILL-full.md](docs/SKILL-full.md). Rebuild the folder and zip with `python3 scripts/build_skill.py`.
 
 ## How it works
 
@@ -196,32 +180,16 @@ HooImgEdit 反过来做：AI **只看一遍海报**，说出文字和照片在�
 
 ### 安装
 
-它是一个 skill：一个自包含的文件夹（`skills/hooimgedit/`），里面有 `SKILL.md` 和它运行的代码。按你用 AI 的地方选一行：
+一个 skill，每个平台一条独立的安装方式，选你用的那行：
 
-**编程类助手（Claude Code、Codex、Cursor、Copilot、Gemini CLI 等）：一条命令**
-```bash
-npx skills add bakerstreethi/hooimgedit
-```
-或用 GitHub CLI：`gh skill install bakerstreethi/hooimgedit`。两者都会把 skill 放进你的助手读取的文件夹。*（这是开放 Agent Skills 生态的标准安装器；我们还没有亲自对这个仓库跑过，如果失败请告诉我们。）*
+| 你在哪里用 AI | 怎么装 | 说明 |
+|---|---|---|
+| ChatGPT 桌面端（Codex） | `npx skills add bakerstreethi/hooimgedit` | [说明](docs/install/chatgpt-desktop-codex.md) |
+| ChatGPT 网页/手机、Claude.ai | 上传 [`hooimgedit-skill.zip`](https://github.com/bakerstreethi/hooimgedit/raw/main/dist/hooimgedit-skill.zip) | [说明](docs/install/chatgpt-web-claude-ai.md) |
+| Claude Code | `/plugin marketplace add bakerstreethi/hooimgedit` | [说明](docs/install/claude-code.md) |
+| Cursor、Copilot、Gemini CLI 等 | `npx skills add bakerstreethi/hooimgedit` | [说明](docs/install/other-agents.md) |
 
-**Claude.ai、ChatGPT（网页、iPhone、Android）：上传一次**
-下载 [`dist/hooimgedit-skill.zip`](https://github.com/bakerstreethi/hooimgedit/raw/main/dist/hooimgedit-skill.zip)，在 skill 设置里上传（ChatGPT：Plugins → Skills）。更新就是再传新的 zip。
-
-**Claude Code 插件市场**
-```
-/plugin marketplace add bakerstreethi/hooimgedit
-/plugin install hooimgedit@hooimgedit
-```
-
-**手动安装，任何读取 `SKILL.md` 的助手：** 把 `skills/hooimgedit/` 整个文件夹复制到该助手的 skills 目录（例如 `~/.claude/skills/`、`~/.codex/skills/`，或项目里的 `.agents/skills/`）。格式是开放的 [Agent Skills](https://agentskills.io) 标准：文件夹名等于 skill 名，里面有 `SKILL.md`（`name`、`description`）和它用到的文件，没有任何一家专有的东西。
-
-**我们实际验证过的：** 把 skill 文件夹复制到全新位置，用 `python3 -I hoo.py recompose|page` 运行（正常）；每次改动都有测试按标准检查 front matter。**我们还没亲自跑过：** `npx skills add`、`gh skill install`、Claude Code 市场，以及上传到 Claude.ai / ChatGPT / Gemini。哪个失败了，把报错发给我们。
-
-**只 `git clone` 不算安装。** 它只是复制文件；助手只有在文件放进它读取 skill 的文件夹时才看得到，而对话沙盒在对话结束后就会忘掉。
-
-这是**精简版**：纯 Python，没有网页服务、不联网、不起子进程，平台更容易放行。它根据 AI 给出的位置生成编辑页（`page`）或 PNG（`recompose`）。自动文字识别（`edit`，需要 Tesseract）在完整包里：`pip install .` 后用 `hooimgedit edit`，说明见 [docs/SKILL-full.md](docs/SKILL-full.md)。
-
-然后发一张图，直接说需求（"把 2024 改成 2026"、"我要编辑这张海报"）。skill 会被自动选中；没选就加一句"用 HooImgEdit"。需要 Python 和 numpy、opencv-python-headless、Pillow；缺什么，启动脚本会告诉 AI 要装什么。重新生成文件夹和 zip：`python3 scripts/build_skill.py`。
+装好后发图并说要改什么。需要 Python 和 numpy、opencv-python-headless、Pillow。这是精简版（无网页服务、不联网）；带自动文字识别的完整包见 [docs/SKILL-full.md](docs/SKILL-full.md)。重建文件夹和 zip：`python3 scripts/build_skill.py`。
 
 ### 原理
 
