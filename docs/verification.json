@@ -1,0 +1,28 @@
+{
+  "automaticOcr": true,
+  "manualCoordinatesSupplied": false,
+  "texts": 6,
+  "inlineText": true,
+  "panelSizeColorAlignment": true,
+  "reloadPreservesEdits": true,
+  "bilingualScreenshots": true,
+  "pngDownloaded": true,
+  "irregularAutomaticFrames": 1,
+  "photoReplaced": true,
+  "alphaMask": true,
+  "paidModelCalls": 0,
+  "cloudWrites": 0,
+  "browserErrors": [],
+  "limits": [
+    "Font match is a candidate; exact source font not established.",
+    "Complex background repair and arbitrary masks not approved.",
+    "No multi-user/cloud or Windows end-to-end validation."
+  ],
+  "version": "0.1.0",
+  "runtime": "Python 3.12.2, macOS, Chrome isolated browser",
+  "installation": "pip install -e . in a clean temporary venv succeeded with binary dependencies",
+  "mcpTests": 5,
+  "unitTests": 5,
+  "exactFontIdentityVerified": false,
+  "complexRepairApproved": false
+}

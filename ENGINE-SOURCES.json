@@ -1,0 +1,30 @@
+{
+  "version": "0.5.0",
+  "note": "Owned shared engine source snapshot; private prototype and assets excluded.",
+  "files": [
+    {
+      "path": "hooimgedit/engine/run.py",
+      "sha256": "5b7f15b5277633a3ed3c188fb79ab4e70124c0faeab801de03a2568742e57274"
+    },
+    {
+      "path": "hooimgedit/engine/engine_core.py",
+      "sha256": "57781fcea4508faa50d20dc6eadb0b8a635b52d2dbc9ef681b78cba3b44f867e"
+    },
+    {
+      "path": "hooimgedit/engine/typography.py",
+      "sha256": "8805debbc05f11485a2ae6fb68bd2b742181f3a383cf22e0c735bdbb98e545fc"
+    },
+    {
+      "path": "hooimgedit/engine/regions.py",
+      "sha256": "985d1cfa0aa97a483dba0c418e17fd9a9baf2d358c8cbb667cc4a177b20872b7"
+    },
+    {
+      "path": "hooimgedit/engine/vision.swift",
+      "sha256": "de6297f61f6ad16e4f781acdd50a0193d8d053c587837de76437524cdce1e2cf"
+    },
+    {
+      "path": "hooimgedit/engine/fonts.swift",
+      "sha256": "e66df3077293f8e0f6eec158c9057b4b5f7177d319a7247183dcceb5d157e66b"
+    }
+  ]
+}
