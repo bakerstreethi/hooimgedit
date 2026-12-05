@@ -35,6 +35,31 @@ function showExport(href){const o=document.createElement('div');o.style.cssText=
 """
 
 
+def static_stage(doc):
+    """The poster as plain HTML (original pixels, erase patches, typeable text boxes), so it shows and text can be
+    retyped even when the host blocks page scripts. The script, when allowed, redraws the same thing with all features."""
+    from html import escape
+    W, H = doc['width'], doc['height']
+    pct = lambda v, total: '%.4f%%' % (v/total*100)
+    cq = lambda v: '%.4fcqw' % (v/W*100)
+    out = ['<img alt="Original pixels" src="%s">' % escape(doc['source'], quote=True)]
+    for l in doc['layers']:
+        if l.get('type') == 'text' and l.get('patch') and l.get('changed'):
+            out.append('<img style="inset:auto;left:%s;top:%s;width:%s;height:%s" src="%s">' % (
+                pct(l.get('px', l['x']), W), pct(l.get('py', l['y']), H), pct(l.get('pw', l['w']), W), pct(l.get('ph', l['h']), H), escape(l['patch'], quote=True)))
+    for l in doc['layers']:
+        if l.get('type') != 'text' or not l.get('changed'):
+            continue
+        font = l.get('font') or 'Arial'
+        style = ('left:%s;top:%s;width:%s;height:%s;transform:rotate(%sdeg);font-family:%s,sans-serif;font-size:%s;font-weight:%s;'
+                 'line-height:%s;color:%s;letter-spacing:%s;text-align:%s;pointer-events:auto') % (
+            pct(l['x'], W), pct(l['y'], H), pct(l['w'], W), pct(l['h'], H), l.get('rotation') or 0,
+            json.dumps(font).replace('"', "'"), cq(l['fs']), l.get('weight') or 400, l.get('lineHeight') or 1.2,
+            l.get('color') or '#000', cq(l.get('letterSpacing') or 0), l.get('align') or 'left')
+        out.append('<div class="node" style="%s"><div class="words" contenteditable="true">%s</div></div>' % (escape(style, quote=True), escape(l.get('text', ''))))
+    return ('<div id="stage" style="width:100%%;max-width:%dpx;aspect-ratio:%d/%d;container-type:inline-size">' % (W, W, H)) + ''.join(out) + '</div>'
+
+
 def standalone_html(document=None):
     app = (WEB/'app.js').read_text()
     start = app.index('const api=async')
@@ -50,5 +75,7 @@ def standalone_html(document=None):
     css = (WEB/'style.css').read_text()
     app += BRIDGE
     body = body.replace('<link id="css" rel="stylesheet">', '<style>'+css+'#empty{margin:80px auto;max-width:420px;text-align:center;color:#5b6475;line-height:1.7}</style>')
+    if document:
+        body = body.replace('<div id="stage"></div>', static_stage(document), 1)
     data = json.dumps(document, ensure_ascii=False).replace('</', '<\\/') if document else 'null'
     return body+'<script>window.__HOO_DOC='+data+';</script><script type="module">'+app+'</script></body></html>'

@@ -40,6 +40,7 @@ Get the picture size (`python3 -c "from PIL import Image;print(Image.open('POSTE
 - `photos`: a rough outline of each photo area (`"band": 0` for an exact shape such as a circle). End a polygon above any ribbon or label that overlaps it. For `recompose`, add `"image"` (a file path) to fill it.
 - `subjects`: boxes of stickers, tags or people that lie on a photo and must stay on top (`"mode": "paper"` for paper tags, with top-level `"paper": [x, y]` at one point of plain paper; `"color"` for thin green things such as trees; `"rect"` for things the cut-out misses).
 - Read the wording yourself; do not rely on OCR.
+- **Set `"changed": true` on every text line the person should be able to retype** (the lines they asked to change, and for a vague request the lines you list). Those lines open already erased and retyped, and show and accept typing even in chat previews that block scripts; lines without it stay as the original pixels until the person edits them in a browser.
 - **Be quick: write only what is needed.** If the person named a change, write ONLY the lines or photo areas involved (a poster with 30 lines and one wrong year needs one entry). If the request is vague, list at most the 6 to 8 largest or most important lines and photo areas, build the page, and say others can be added on request. Never transcribe a whole dense poster.
 
 ## Step 2a: hand editing page
@@ -48,7 +49,7 @@ Get the picture size (`python3 -c "from PIL import Image;print(Image.open('POSTE
 python3 hoo.py page POSTER.png manifest.json -o poster-editor.html --image-size W H
 ```
 
-Writes ONE self-contained HTML file (`W H` = the size you saw). Show it in the chat: publish it as an artifact if you have an artifact tool, otherwise send the file. Tell the person: tap a line to retype it, tap a photo area to choose a new picture, "Replace background" swaps the backdrop, export gives a PNG (long-press to save on a phone). Say how many text lines and photo areas are editable and what you left out.
+Writes ONE self-contained HTML file (`W H` = the size you saw). Show it in the chat: publish it as an artifact if you have an artifact tool, otherwise send the file. Tell the person that photo swapping and PNG export need the file opened in a normal browser (chat previews often block page scripts), while the text lines can be typed right in the preview. Tell the person: tap a line to retype it, tap a photo area to choose a new picture, "Replace background" swaps the backdrop, export gives a PNG (long-press to save on a phone). Say how many text lines and photo areas are editable and what you left out.
 
 ## Step 2b: finished PNG
 

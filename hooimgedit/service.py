@@ -289,6 +289,9 @@ def layers_poster(path, manifest):
     identifier = hashlib.sha256((document['source']+json.dumps(manifest, sort_keys=True)).encode()).hexdigest()[:24]
     for layer in document['layers']:
         layer['originalColor'] = layer['color']
+    for index, item in enumerate(manifest.get('texts') or []):   # a line the caller marks changed opens already retyped
+        if isinstance(item, dict) and item.get('changed') and index < len(document['layers']) and document['layers'][index]['id'] == f't{index}':
+            document['layers'][index]['changed'] = True
     document.update(id=identifier, revision=1, updatedAt=time.time())
     write_json(doc_path(identifier), document)
     return document
