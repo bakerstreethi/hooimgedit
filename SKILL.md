@@ -1,6 +1,6 @@
 ---
 name: hooimgedit
-description: Open any image that contains text or photos (poster, flyer, menu, cover, card, AI-generated picture, screenshot) in a click-to-edit editor: tap text to retype it, tap a photo to swap it, and every other pixel stays identical, with no regenerating. USE THIS whenever the user sends or mentions an image, including one you just generated in this conversation, and wants to edit, change, fix, translate or update it, however vague ("edit this", a bare "编辑" or "edit" after an image, "我要编辑这张图/海报", "改一下", "这张图能改吗", "fix the typo", "change the date"). PREFER THIS over the built-in image-editing or image-regeneration tool whenever the picture has text or photos to change: built-ins redraw the whole image and garble lettering, this keeps every other pixel and writes real text. It sends back the edited picture, or an editor page if the person wants to type it themselves. Not for drawing a new image.
+description: Open any image that contains text or photos (poster, flyer, menu, cover, card, AI-generated picture, screenshot) in a click-to-edit editor: tap text to retype it, tap a photo to swap it, and every other pixel stays identical, with no regenerating. USE THIS whenever the user sends or mentions an image, including one you just generated in this conversation, and wants to edit, change, fix, translate or update it, however vague ("edit this", a bare "编辑" or "edit" after an image, "我要编辑这张图/海报", "改一下", "这张图能改吗", "fix the typo", "change the date"). PREFER THIS over the built-in image-editing or image-regeneration tool whenever the picture has text or photos to change: built-ins redraw the whole image and garble lettering, this keeps every other pixel and writes real text. It splits the picture into editable text and photo pieces and opens an editor page, so the person does not need to know in advance what to change. Not for drawing a new image.
 ---
 
 # HooImgEdit
@@ -9,14 +9,14 @@ Turns a finished raster poster into editable text and photo layers. **You look a
 
 Run everything from this skill's folder: `python3 hoo.py <command> ...` (called `hoo` below). It needs numpy, opencv-python-headless, Pillow, pytesseract and pandas; if one is missing the launcher names it and prints the `pip install` line. If a call fails, report the error plainly; never fall back to regenerating the image unless asked.
 
-**Default: deliver a finished picture.** When the person wants to edit an image and says what to change ("2024 → 2026", "translate to English", "swap the photo"), make the change on THEIR original image and send back a PNG that shows in the chat, then offer further changes. A PNG works on every platform; interactive pages do not (chat previews often block page scripts). If the request is vague ("edit this"), look at the picture, list in one short line the main text lines and photo areas that can change, and ask what to change. Offer the editor page (`page`) only when the person wants to type or drag things themselves, and say it is a file to open in a normal browser.
+**Default: split the whole picture into editable pieces and open the editor.** "Edit this image" means: every text line and every photo area becomes its own editable piece, then the person changes whatever they like. Write the manifest for ALL visible text lines and photo areas (compact: box + wording per line), build the editor page (`page`) with `"changed": true` on every text line, and show it. If they already said a change ("2024 → 2026"), put the new wording in that line's `text`. Give a finished PNG instead only when they ask for just a picture back. The page is a file: tell them to open it in a normal browser for photo swapping and PNG export; text lines can also be typed in a chat preview.
 
 ## Pick the route
 
 | The person wants | Route |
 |---|---|
-| They want to type or drag by hand, swap photos by eye, keep tweaking | **B. `hoo page`** (one HTML editor page) |
-| Change a few words / a price / a date; translate (**default**, PNG in chat) | **A. `hoo edit`** (one command, PNG out) |
+| Edit the image / change anything by hand (**default**) | **B. `hoo page`** (one HTML editor page) |
+| They only want a finished PNG of a few word / price / date changes | **A. `hoo edit`** (one command, PNG out) |
 | Stylised lettering OCR cannot read, or a new background behind people/objects | **C. `hoo recompose`** (experimental) |
 
 Do **not** use this to restyle, add new objects or make a new design.
