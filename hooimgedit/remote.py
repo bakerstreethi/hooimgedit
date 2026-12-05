@@ -34,13 +34,17 @@ from urllib.parse import parse_qs, urlsplit
 from . import service
 
 MAX_BYTES = int(float(os.environ.get('HOOIMGEDIT_MAX_UPLOAD_MB', '12'))*1024*1024)
-MANIFEST_KEYS = {'texts', 'photos', 'subjects', 'paper', 'font', 'textDefaults'}
+MANIFEST_KEYS = {'texts', 'photos', 'subjects', 'cutouts', 'elements', 'notes', 'paper', 'font', 'textDefaults'}
 PROTOCOL = '2025-11-25'
 GUIDE = (
-    'HooImgEdit turns a finished poster picture into a click-to-edit editor. To use it: look at the poster ONCE and call '
-    'open_poster_editor with a manifest of rough coordinates (pixels of the picture you saw; also pass imageSize [w,h]): '
-    'texts [{box:[x0,y0,x1,y1], text: the wording exactly as printed now}], photos [{polygon:[[x,y],...]}] for photo areas, '
-    'subjects [{box}] for stickers/labels lying on a photo, paper [x,y] = ONE pixel on plain paper. Be rough; the service does all '
+    'HooImgEdit turns a finished picture into a click-to-edit editor. To use it: look at the picture ONCE and take inventory of EVERYTHING '
+    'you can see (people, animals, products, logos, stickers, doodles, lettering, photos, the backdrop: whatever is there; do not limit yourself to fixed categories), '
+    'then call open_poster_editor with a manifest of rough coordinates (pixels of the picture you saw; also pass imageSize [w,h]): '
+    'elements [{label: your own name for the thing, action: text|image|cutout|keep|background, box:[x0,y0,x1,y1] or polygon, '
+    'text: for action text, the wording exactly as printed now; stylised: true for hand-drawn, outlined or 3-D lettering}]. '
+    'text = real text to retype; image = a picture area to replace; cutout = any thing that sits in front of something and should be movable or '
+    'replaceable (a person, an animal, a tree, a sticker; the spot it leaves is filled from its surroundings); keep/background need no box. '
+    'paper [x,y] = ONE pixel on plain paper. Be rough; the service does all '
     'measuring, erasing and cut-out. Hand the picture over in this order of preference: (1) if the tool accepts a file (image), pass the '
     'attached picture; (2) pass imageUrl if the picture has a public https address; (3) otherwise call with just the manifest, then '
     'if you have a shell with network access run the curl command from directUploadUrl in the reply (ignore failures); '
@@ -81,8 +85,10 @@ TOOLS = [
                     'With no picture the reply still holds an editorUrl (the person picks the same poster file there, one tap) and a directUploadUrl '
                     '(if you have a shell with network access, `curl --data-binary @poster.png URL` builds the layers immediately; ignore failures). '
                     'Manifest: '
-                    'texts [{box:[x0,y0,x1,y1], text: wording as it is now, align?, rotate?, fill?, font?}], photos [{polygon:[[x,y],..], band?}] for photo areas, '
-                    'subjects [{box, mode?}] for stickers/tags/labels that lie on a photo and must stay, paper [x,y] (ONE pixel on plain paper, not a colour or box), font, textDefaults. '
+                    'elements: a list covering EVERYTHING you see, each {label: your own name for it, action: text|image|cutout|keep|background, box or polygon, ...}. '
+                    'text {box, text: wording as it is now, align?, rotate?, fill?, font?, stylised?: true for hand-drawn/outlined lettering}; image {polygon or box} = a picture area to replace; '
+                    'cutout {box} = a thing (person, animal, tree, sticker, ...) lifted out as its own movable layer, its spot filled from the surroundings; keep and background need no box. '
+                    'Also accepted: paper [x,y] (ONE pixel on plain paper, not a colour or box), font, textDefaults, and the older groups texts, photos, subjects. '
                     'Coordinates are pixels of the original image. The service does all cut-out, measuring, erasing and layer building with no further model call, '
                     'and returns an editorUrl: give it to the person; they click text to retype it and drop pictures on the photo areas.',
      'inputSchema': {'type': 'object', 'properties': {
@@ -188,6 +194,8 @@ def _nums(value, count=None):
 
 
 def check_shapes(manifest):
+    from .recompose import normalize_manifest
+    manifest = normalize_manifest(manifest)
     """Fail at call time, with a message the assistant can act on, instead of later in the person's browser."""
     paper = manifest.get('paper')
     if paper is not None:
@@ -195,7 +203,7 @@ def check_shapes(manifest):
             manifest['paper'] = [(paper[0]+paper[2])/2, (paper[1]+paper[3])/2]
         elif not _nums(paper, 2):
             raise ValueError('paper must be one pixel [x, y] on plain paper (not a colour and not a box)')
-    for group in ('texts', 'photos', 'subjects'):
+    for group in ('texts', 'photos', 'subjects', 'cutouts'):
         if manifest.get(group) is not None and not isinstance(manifest[group], list):
             raise ValueError(f'{group} must be a list')
     for i, item in enumerate(manifest.get('texts') or []):
@@ -211,6 +219,9 @@ def check_shapes(manifest):
     for i, item in enumerate(manifest.get('subjects') or []):
         if not isinstance(item, dict) or not _nums(item.get('box'), 4):
             raise ValueError(f'subjects[{i}].box must be [x0, y0, x1, y1]')
+    for i, item in enumerate(manifest.get('cutouts') or []):
+        if not isinstance(item, dict) or not _nums(item.get('box'), 4):
+            raise ValueError(f'cutouts[{i}].box must be [x0, y0, x1, y1]')
     return manifest
 
 
@@ -220,10 +231,11 @@ def clean_manifest(manifest):
     extra = set(manifest) - MANIFEST_KEYS
     if extra:
         raise ValueError('Unsupported manifest keys for the hosted service: ' + ', '.join(sorted(extra)))
-    manifest = json.loads(json.dumps(manifest))
+    from .recompose import normalize_manifest
+    manifest = normalize_manifest(json.loads(json.dumps(manifest)))
     for photo in manifest.get('photos') or []:
         photo.pop('image', None)       # no server file paths; the person drops pictures in the editor
-    if len(manifest.get('texts') or []) > 80 or len(manifest.get('photos') or []) > 20:
+    if len(manifest.get('texts') or []) > 80 or len(manifest.get('photos') or []) > 20 or len(manifest.get('cutouts') or []) > 30:
         raise ValueError('Too many texts or photos')
     return check_shapes(manifest)
 
@@ -247,7 +259,7 @@ def scale_manifest(manifest, size, actual):
     if abs(fx-1) < .005 and abs(fy-1) < .005:
         return manifest
     out = json.loads(json.dumps(manifest))
-    for group in ('texts', 'photos', 'subjects'):
+    for group in ('texts', 'photos', 'subjects', 'cutouts'):
         for item in out.get(group) or []:
             for key in SCALE_KEYS & set(item):
                 item[key] = _scale(item[key], fx, fy)

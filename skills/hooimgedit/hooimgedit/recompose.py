@@ -25,6 +25,67 @@ class ManifestError(ValueError):
     pass
 
 
+ELEMENT_ACTIONS = ('text', 'image', 'cutout', 'keep', 'background')
+
+
+def normalize_manifest(manifest):
+    """Accept the general `elements` list and turn it into the classic groups. Idempotent.
+
+    The AI looks at the picture, names whatever it sees (a free `label`: "woman in a red coat", "cat", "doodle sparks",
+    "hand-drawn title") and says what to do with it (`action`):
+      text        real text to retype (needs box; add "stylised": true for hand-drawn / outlined lettering, which then
+                  becomes a movable picture instead, because plain type cannot imitate it)
+      image       a picture area that can be replaced (polygon, or box)
+      cutout      a thing to lift out as its own movable layer; the spot it leaves is filled from its surroundings (box)
+      keep        leave exactly as it is (nothing to do; listed so the plan is complete)
+      background  the rest of the picture (nothing to do)
+    Nothing here knows what a person, an animal or a tree is: the AI decides, the engine only cuts and measures."""
+    if not isinstance(manifest, dict) or 'elements' not in manifest:
+        return manifest
+    elements = manifest['elements']
+    if not isinstance(elements, list):
+        raise ManifestError('elements must be a list')
+    out = {k: v for k, v in manifest.items() if k != 'elements'}
+    groups = {g: list(out.get(g) or []) for g in ('texts', 'photos', 'subjects', 'cutouts')}
+    notes = list(out.get('notes') or [])
+    for i, el in enumerate(elements):
+        if not isinstance(el, dict):
+            raise ManifestError(f'elements[{i}] must be an object')
+        action = str(el.get('action') or '').lower()
+        label = str(el.get('label') or action)
+        rest = {k: v for k, v in el.items() if k not in ('action', 'label', 'kind', 'stylised', 'note')}
+        if action in ('keep', 'background'):
+            continue
+        if action not in ELEMENT_ACTIONS:
+            raise ManifestError(f"elements[{i}].action must be one of {', '.join(ELEMENT_ACTIONS)} (got {action!r})")
+        if 'box' not in rest and 'polygon' not in rest:
+            raise ManifestError(f'elements[{i}] ({label}) needs a box or a polygon')
+        if action == 'text':
+            if el.get('stylised'):
+                groups['cutouts'].append({'label': label, 'box': rest['box']})
+                notes.append(f'"{label}" is stylised lettering: kept as a movable picture, not retyped')
+            else:
+                groups['texts'].append(rest)
+        elif action == 'image':
+            if 'polygon' not in rest:
+                x0, y0, x1, y1 = rest.pop('box')
+                rest['polygon'] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+            else:
+                rest.pop('box', None)
+            groups['photos'].append(rest)
+        else:
+            if 'box' not in rest:
+                xs = [p[0] for p in rest['polygon']]
+                ys = [p[1] for p in rest['polygon']]
+                rest['box'] = [min(xs), min(ys), max(xs), max(ys)]
+            rest.pop('polygon', None)
+            groups['cutouts'].append({'label': label, **rest})
+    out.update(groups)
+    if notes:
+        out['notes'] = notes
+    return out
+
+
 # ---------- subject cut-out ----------
 
 def ensure_model(data_dir, download=True):
@@ -430,7 +491,8 @@ def recompose(source_path, manifest, data_dir, find_font):
         raise ManifestError('Cannot read the poster image')
     h, w = img.shape[:2]
     warnings, report = [], {'subjects': [], 'texts': []}
-    subjects = manifest.get('subjects') or []
+    manifest = normalize_manifest(manifest)
+    subjects = (manifest.get('subjects') or []) + [{'box': c['box'], 'mode': c.get('mode', 'auto')} for c in manifest.get('cutouts') or []]
     texts = manifest.get('texts') or []
     decor = manifest.get('decor') or []
     photos = manifest.get('photos') or []
@@ -580,11 +642,20 @@ def build_layers(source_path, manifest, data_dir, find_font):
     if img is None:
         raise ManifestError('Cannot read the poster image')
     h, w = img.shape[:2]
+    manifest = normalize_manifest(manifest)
     paper = sample_color(img, manifest['paper']) if manifest.get('paper') else np.array([235, 225, 205], 'float32')
     subjects = manifest.get('subjects') or []
     keep = np.zeros((h, w), np.uint8)
     if subjects:
         keep = extract_subjects(img, subjects, None, paper=sample_color(img, manifest['paper']) if manifest.get('paper') else None)
+    cutouts = manifest.get('cutouts') or []
+    cut_masks = []
+    for item in cutouts:
+        spec = {'box': item['box'], 'mode': item.get('mode', 'rect'), 'exclude': item.get('exclude')}
+        mask = extract_subjects(img, [spec], None, paper=sample_color(img, manifest['paper']) if manifest.get('paper') else None)
+        cut_masks.append(mask)
+        keep = cv2.bitwise_or(keep, mask)       # photo areas never swallow a cut-out thing
+    warnings = ['Layers came from a host-model manifest; review before publishing.'] + [str(n) for n in manifest.get('notes') or []]
     layers, frames = [], []
     for index, item in enumerate(manifest.get('texts') or []):
         item = {**(manifest.get('textDefaults') or {}), **item}
@@ -634,8 +705,29 @@ def build_layers(source_path, manifest, data_dir, find_font):
                 raise ManifestError(f"Cannot read photo {item['image']}")
             frame.update(source=_data_url(cover(new, x1-x0, y1-y0, item.get('focus', (0.5, 0.5)), item.get('zoom', 1.0))), changed=True)
         frames.append(frame)
+    for index, (item, mask) in enumerate(zip(cutouts, cut_masks)):
+        ys, xs = np.where(mask > 0)
+        label = str(item.get('label') or 'object')
+        if len(xs) == 0:
+            warnings.append(f'Could not cut out "{label}": the box held nothing separable; try a tighter box')
+            continue
+        x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max())+1, int(ys.max())+1
+        alpha = cv2.GaussianBlur(mask[y0:y1, x0:x1], (0, 0), 0.8)
+        rgba = np.dstack([np.full_like(alpha, 255)]*3 + [alpha])
+        # The spot the thing leaves: filled from its surroundings, so moving or replacing it exposes plain backdrop.
+        hole = cv2.dilate(mask, np.ones((9, 9), np.uint8))
+        filled = cv2.inpaint(img, hole, 5, cv2.INPAINT_TELEA)
+        pad = 8
+        px0, py0, px1, py1 = max(0, x0-pad), max(0, y0-pad), min(w, x1+pad), min(h, y1+pad)
+        patch = np.dstack([filled[py0:py1, px0:px1], cv2.GaussianBlur(hole[py0:py1, px0:px1], (0, 0), 1.0)])
+        frames.append({'id': f'cutout-{index}', 'label': label, 'kind': 'cutout', 'x': x0, 'y': y0, 'w': x1-x0, 'h': y1-y0,
+                       'px': px0, 'py': py0, 'pw': px1-px0, 'ph': py1-py0, 'source': _data_url(img[y0:y1, x0:x1]),
+                       'alphaMask': _data_url(rgba), 'patch': _data_url(patch), 'patchStatus': 'unverified',
+                       'patchMethod': 'telea-inpaint', 'changed': False, 'mask': 'cutout', 'origin': 'host-model-manifest', 'rotation': 0})
+        if (x1-x0)*(y1-y0) > 0.15*w*h:
+            warnings.append(f'"{label}" is large: the filled background behind it is approximate; check it after moving it')
     if not (layers or frames):
-        raise ManifestError('Give texts and/or photos')
+        raise ManifestError('Give texts, photos or cutouts (or an elements list)')
     return {'schemaVersion': '0.5', 'width': w, 'height': h, 'source': _data_url(img), 'status': 'needs_review',
-            'warnings': ['Layers came from a host-model manifest; review before publishing.'], 'layers': layers,
+            'warnings': warnings, 'layers': layers,
             'imageFrames': frames, 'originalPalette': list(dict.fromkeys(l['color'] for l in layers))}

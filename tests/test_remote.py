@@ -280,3 +280,51 @@ class SkillFrontmatterTest(unittest.TestCase):
             self.assertFalse(set(data) - allowed, path)
             for value in (data.get('metadata') or {}).values():
                 self.assertIsInstance(value, str)   # spec: metadata maps strings to strings
+
+
+class ElementsTest(unittest.TestCase):
+    """The general `elements` list: the AI names things freely and picks an action; nothing is typed by class."""
+    def make_image(self):
+        import numpy as np
+        import cv2
+        img = np.full((300, 400, 3), (200, 220, 235), np.uint8)
+        cv2.rectangle(img, (0, 220), (399, 299), (90, 140, 90), -1)              # ground
+        cv2.circle(img, (110, 150), 45, (30, 60, 200), -1)                      # "an animal", red in BGR
+        cv2.putText(img, 'HELLO', (200, 80), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (40, 40, 40), 4)
+        return img
+
+    def test_elements_become_classic_groups(self):
+        from hooimgedit.recompose import normalize_manifest, ManifestError
+        out = normalize_manifest({'elements': [
+            {'label': 'title', 'action': 'text', 'box': [1, 2, 30, 40], 'text': 'Hi'},
+            {'label': 'photo', 'action': 'image', 'box': [0, 0, 10, 10]},
+            {'label': 'cat', 'action': 'cutout', 'box': [5, 5, 50, 50]},
+            {'label': 'hand-drawn title', 'action': 'text', 'stylised': True, 'box': [60, 60, 90, 90]},
+            {'label': 'rest', 'action': 'background'}]})
+        self.assertEqual(len(out['texts']), 1)
+        self.assertEqual(out['photos'][0]['polygon'], [[0, 0], [10, 0], [10, 10], [0, 10]])
+        self.assertEqual([c['label'] for c in out['cutouts']], ['cat', 'hand-drawn title'])
+        self.assertTrue(out['notes'])
+        self.assertIs(normalize_manifest(out), out)                              # idempotent
+        with self.assertRaises(ManifestError):
+            normalize_manifest({'elements': [{'label': 'x', 'action': 'dance', 'box': [0, 0, 1, 1]}]})
+
+    def test_a_cutout_lifts_out_and_the_spot_is_filled(self):
+        import cv2
+        import numpy as np
+        from hooimgedit.recompose import build_layers
+        from hooimgedit.render import find_font, render_document
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'p.png')
+            cv2.imwrite(path, self.make_image())
+            doc = build_layers(path, {'elements': [{'label': 'red animal', 'action': 'cutout', 'box': [55, 95, 165, 205]}]}, tmp, find_font)
+            frame = doc['imageFrames'][0]
+            self.assertEqual(frame['label'], 'red animal')
+            self.assertIn('alphaMask', frame)
+            self.assertIn('patch', frame)
+            frame['changed'] = True                                              # the person drags it to the right
+            frame['x'] += 220
+            png, _ = render_document(doc)
+            out = cv2.imdecode(np.frombuffer(png, 'uint8'), cv2.IMREAD_COLOR)
+            self.assertLess(abs(int(out[150, 110, 2])-int(out[150, 110, 0])), 60)  # old spot: no longer red, backdrop instead
+            self.assertGreater(int(out[150, 330, 2]), 150)                       # new spot: the red thing is there

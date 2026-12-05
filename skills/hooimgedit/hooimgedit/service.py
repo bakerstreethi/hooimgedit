@@ -48,8 +48,9 @@ def export_document(doc, output=None, overwrite=False):
 
 def layers_poster(path, manifest):
     """Same manifest as recompose_poster, but written as an editable layer document for the browser editor."""
-    from .recompose import build_layers
+    from .recompose import build_layers, normalize_manifest
     from .render import find_font
+    manifest = normalize_manifest(manifest)
     source = Path(path).expanduser().resolve()
     if not source.is_file() or source.stat().st_size > 12000000:
         raise ValueError('Poster must be an existing image under 12 MB')
@@ -94,6 +95,8 @@ def _nums(value, count=None):
 
 
 def check_shapes(manifest):
+    from .recompose import normalize_manifest
+    manifest = normalize_manifest(manifest)
     """Fail at call time, with a message the assistant can act on, instead of later in the person's browser."""
     paper = manifest.get('paper')
     if paper is not None:
@@ -101,7 +104,7 @@ def check_shapes(manifest):
             manifest['paper'] = [(paper[0]+paper[2])/2, (paper[1]+paper[3])/2]
         elif not _nums(paper, 2):
             raise ValueError('paper must be one pixel [x, y] on plain paper (not a colour and not a box)')
-    for group in ('texts', 'photos', 'subjects'):
+    for group in ('texts', 'photos', 'subjects', 'cutouts'):
         if manifest.get(group) is not None and not isinstance(manifest[group], list):
             raise ValueError(f'{group} must be a list')
     for i, item in enumerate(manifest.get('texts') or []):
@@ -117,6 +120,9 @@ def check_shapes(manifest):
     for i, item in enumerate(manifest.get('subjects') or []):
         if not isinstance(item, dict) or not _nums(item.get('box'), 4):
             raise ValueError(f'subjects[{i}].box must be [x0, y0, x1, y1]')
+    for i, item in enumerate(manifest.get('cutouts') or []):
+        if not isinstance(item, dict) or not _nums(item.get('box'), 4):
+            raise ValueError(f'cutouts[{i}].box must be [x0, y0, x1, y1]')
     return manifest
 
 
@@ -139,7 +145,7 @@ def scale_manifest(manifest, size, actual):
     if abs(fx-1) < .005 and abs(fy-1) < .005:
         return manifest
     out = json.loads(json.dumps(manifest))
-    for group in ('texts', 'photos', 'subjects'):
+    for group in ('texts', 'photos', 'subjects', 'cutouts'):
         for item in out.get(group) or []:
             for key in SCALE_KEYS & set(item):
                 item[key] = _scale(item[key], fx, fy)

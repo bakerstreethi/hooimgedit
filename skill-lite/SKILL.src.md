@@ -80,18 +80,41 @@ Look at each text line and decide before writing the manifest:
 
 Say which lines you treated as plain and which as stylised, so the person is not surprised.
 
-## Step 1: look once, write `manifest.json`
+## Step 1: look once, list everything, write `manifest.json`
 
-Get the picture size (`python3 -c "from PIL import Image;print(Image.open('POSTER.png').size)"`), look at the poster, and write a manifest. Coordinates are pixels of the picture as you see it; boxes are `[x0,y0,x1,y1]`; rough is fine, tight is better.
+Get the picture size (`python3 -c "from PIL import Image;print(Image.open('POSTER.png').size)"`) and look at the picture. **First take inventory: name every distinct thing you can see, whatever it is** (people, animals, plants, products, logos, stickers, hand-drawn doodles, lettering, photos, shapes, the backdrop). Do not limit yourself to a fixed list of categories; you cannot know in advance what a picture contains, and you do not need to. Then decide, for each thing, what should happen to it. That decision is yours; the code only cuts, erases and measures.
+
+Write the inventory as an `elements` list. Coordinates are pixels of the picture as you see it; boxes are `[x0,y0,x1,y1]`; rough is fine, tight is better.
 
 ```json
 {"paper": [360, 200],
- "texts": [
-   {"box": [65, 92, 391, 140],  "text": "TAKE THE",    "align": "left"},
-   {"box": [66, 172, 500, 216], "text": "SLOW ROUTE",  "align": "left"}],
- "photos": [{"polygon": [[0,540],[180,560],[420,535],[720,470],[720,960],[0,960]], "image": "new-photo.jpg", "focus": [0.5, 0.5]}],
- "subjects": [{"box": [585, 300, 662, 440], "mode": "paper"}]}
+ "elements": [
+   {"label": "title line 1", "action": "text", "box": [65, 92, 391, 140], "text": "TAKE THE", "align": "left"},
+   {"label": "hand-drawn title", "action": "text", "stylised": true, "box": [66, 172, 500, 216]},
+   {"label": "photo of the valley", "action": "image", "polygon": [[0,540],[180,560],[420,535],[720,470],[720,960],[0,960]]},
+   {"label": "woman with a camera", "action": "cutout", "box": [585, 300, 662, 440]},
+   {"label": "dog next to her", "action": "cutout", "box": [520, 380, 590, 450]},
+   {"label": "sparkle doodles", "action": "keep"},
+   {"label": "sky and grass", "action": "background"}]}
 ```
+
+`action` is one of five verbs:
+
+| action | Meaning | Needs |
+|---|---|---|
+| `text` | Real text the person can retype. Add `"stylised": true` for hand-drawn, outlined, shadowed or 3-D lettering: it is then lifted out as a movable picture instead, because plain type cannot imitate it | `box`, and `text` (the wording that should appear) |
+| `image` | A picture area that can be replaced (a photo, a QR code, a logo) | `polygon` (or `box`) |
+| `cutout` | A thing to lift out as its own layer, so it can be moved or replaced. The spot it leaves is filled from its surroundings. Works for anything: a person, an animal, a tree, a product | `box` around it |
+| `keep` | Leave exactly as it is | nothing |
+| `background` | The rest of the picture | nothing |
+
+List `keep` and `background` too: the list is the plan for the whole picture, and the person sees it. Use a cutout for anything that sits in front of something the person may change (a sticker on a photo, people on a backdrop); a `cutout` stays on top when the photo or backdrop is replaced.
+
+The older groups still work and can be mixed in: `texts`, `photos`, `subjects` (see below).
+
+### Older groups and their details
+
+These keys work next to `elements` (or instead of it). Details that also apply to `text` and `image` elements:
 
 - `texts`: one entry per line. `box` is where the OLD lettering is; `text` is the wording that should appear (for `page`: the wording that should appear when the editor opens, the new wording if the person already gave it, otherwise the current wording). Always set `"align": "left"` for left-aligned lines, `"center"` for centred. Optional: `fill`, `rotate`, `font` `{"family": "...", "weight": 700}`, `styleBox` (a clean line to copy the look from), `place` (where the new text goes), `textDefaults`.
 - `photos`: a rough outline of each photo area (`"band": 0` for an exact shape such as a circle). End a polygon above any ribbon or label that overlaps it. For `recompose`, add `"image"` (a file path) to fill it.
@@ -99,7 +122,7 @@ Get the picture size (`python3 -c "from PIL import Image;print(Image.open('POSTE
 - `subjects`: boxes of stickers, tags or people that lie on a photo and must stay on top (`"mode": "paper"` for paper tags, with top-level `"paper": [x, y]` at one point of plain paper; `"color"` for thin green things such as trees; `"rect"` for things the cut-out misses).
 - Read the wording yourself; do not rely on OCR.
 - **Set `"changed": true` on every text line the person should be able to retype** (the lines they asked to change, and for a vague request the lines you list). Those lines open already erased and retyped, and show and accept typing even in chat previews that block scripts; lines without it stay as the original pixels until the person edits them in a browser.
-- **Be compact, not partial:** list every visible text line and photo area, but keep each entry minimal (box + wording; add `align`, `fill` only when needed). Skip pure decoration and system icons.
+- **Be complete and compact:** list every distinct thing you can see (decoration included when the person may want to move or keep it), but keep each entry minimal (label, action, box; add `align`, `fill` only when needed). Skip system icons.
 
 ## Step 2a: hand editing page
 

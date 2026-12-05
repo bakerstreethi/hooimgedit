@@ -280,8 +280,9 @@ def edit_poster(path=None, doc_id=None, edits=(), images=(), output=None, overwr
 
 def layers_poster(path, manifest):
     """Same manifest as recompose_poster, but written as an editable layer document for the browser editor."""
-    from .recompose import build_layers
+    from .recompose import build_layers, normalize_manifest
     from .render import find_font
+    manifest = normalize_manifest(manifest)
     source = Path(path).expanduser().resolve()
     if not source.is_file() or source.stat().st_size > 12000000:
         raise ValueError('Poster must be an existing image under 12 MB')
