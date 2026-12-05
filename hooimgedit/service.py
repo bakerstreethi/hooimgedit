@@ -61,7 +61,8 @@ def analyze_bytes(source):
     normalized = png_url(cv2.cvtColor(np.array(image.convert('RGB')),cv2.COLOR_RGB2BGR))
     identifier = hashlib.sha256(normalized.encode()).hexdigest()[:24]
     if doc_path(identifier).exists(): return read_doc(identifier)
-    request = json.dumps({'imageBase64': source, 'mode': 'repair'})
+    # Send the normalized PNG data URL: raw JPEG base64 starts with '/9j/' and would be mistaken for a path.
+    request = json.dumps({'imageBase64': normalized, 'mode': 'repair'})
     result = subprocess.run([sys.executable, str(ROOT/'engine/run.py')], input=request,
                             text=True, capture_output=True, timeout=180)
     if result.returncode:

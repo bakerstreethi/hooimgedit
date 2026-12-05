@@ -35,6 +35,28 @@ def make_doc(texts=('MAKE ROOM', 'FOR SLOW DAYS', 'WALK / REST')):
             'source': png_url(Image.new('RGB', (300, 220), 'white')), 'layers': layers, 'imageFrames': []}
 
 
+class JpegInput(unittest.TestCase):
+    def test_jpeg_is_sent_to_the_engine_as_a_png_data_url(self):
+        from unittest import mock
+        out = io.BytesIO()
+        Image.new('RGB', (40, 30), 'white').save(out, format='JPEG')
+        raw = base64.b64encode(out.getvalue()).decode()
+        self.assertTrue(raw.startswith('/9j/'))  # the bytes that used to be rejected as a "path"
+        seen = {}
+        def fake_run(cmd, input, **kwargs):
+            seen['request'] = json.loads(input)
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({'source': 'data:image/png;base64,AA==', 'layers': [], 'imageFrames': []}), stderr='')
+        with tempfile.TemporaryDirectory() as tmp:
+            previous = service.DATA
+            service.DATA = Path(tmp)
+            try:
+                with mock.patch.object(service.subprocess, 'run', fake_run):
+                    service.analyze_bytes(raw)
+            finally:
+                service.DATA = previous
+        self.assertTrue(seen['request']['imageBase64'].startswith('data:image/png;base64,'))
+
+
 class Matching(unittest.TestCase):
     def test_exact_substring_and_approximate(self):
         doc = make_doc()
