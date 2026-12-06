@@ -22,6 +22,8 @@ Edits the text and photos inside a finished raster poster. **You look at the pic
 
 **Where you are running decides how you hand files back.** In a chat host (Claude.ai, ChatGPT, Gemini and similar), attach the PNG and the editor page to your reply. In a local coding agent (Claude Code, Codex CLI, Cursor, Copilot, Gemini CLI and similar), write them next to the source image (`<name>.edited.png`, `<name>.editor.html`) and print the paths; open the page with the system browser only if asked. Everything else below is identical.
 
+**Check the tools once, first, in one command:** `python3 -c "import numpy, cv2, PIL"`. If it fails, try `pip install --quiet --break-system-packages numpy opencv-python-headless pillow` once. If it still fails (many chat sandboxes have no network and no OpenCV), stop trying: skip every `hoo.py` command and deliver through the connector (`open_poster_editor`) with the change already in the manifest, then tell the person in one line to press Export PNG in the editor. Do not spend minutes debugging the environment.
+
 Run from this skill's folder: `python3 hoo.py <command> ...`. It needs numpy, opencv-python-headless and Pillow (usually already installed). It reads only the files you name and writes only the output you name; it uses no network.
 
 ## First decide: real pixels or new pixels?
