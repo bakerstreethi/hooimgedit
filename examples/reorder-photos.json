@@ -1,0 +1,10 @@
+{"elements":[
+ {"label":"logo HOOTRAVEL","action":"keep"},
+ {"label":"harbour photo top-left","action":"keep"},
+ {"label":"date tag","action":"keep"},
+ {"label":"title","action":"keep"},
+ {"label":"menu lines","action":"keep"},
+ {"label":"slot 1 burger photo","action":"image","polygon":[[698,262],[1086,208],[1086,452],[716,492]],"image":{"crop":[[722,522],[1070,494],[1084,720],[740,758]]}},
+ {"label":"slot 2 pizza photo","action":"image","polygon":[[722,522],[1070,494],[1084,720],[740,758]],"image":{"crop":[[716,790],[1060,798],[1058,1075],[690,1072]]}},
+ {"label":"slot 3 room photo","action":"image","polygon":[[716,790],[1060,798],[1058,1075],[690,1072]],"image":{"crop":[[698,262],[1086,208],[1086,452],[716,492]]}}
+]}

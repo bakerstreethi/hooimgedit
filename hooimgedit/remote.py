@@ -266,6 +266,8 @@ def scale_manifest(manifest, size, actual):
         for item in out.get(group) or []:
             for key in SCALE_KEYS & set(item):
                 item[key] = _scale(item[key], fx, fy)
+            if isinstance(item.get('image'), dict) and item['image'].get('crop'):
+                item['image']['crop'] = _scale(item['image']['crop'], fx, fy)
     if 'paper' in out:
         out['paper'] = _scale(out['paper'], fx, fy)
     return out
@@ -318,7 +320,8 @@ def build_png(upload_id, manifest, size, attachments):
     for photo in manifest.get('photos') or []:
         if not photo.get('image'):
             raise ValueError('Every photos entry needs image: "attachment:1" (a picture to put there)')
-        photo['image'] = pick_image(photo['image'], attachments)
+        if not (isinstance(photo['image'], dict) and photo['image'].get('crop')):     # {"crop": polygon} = reuse an area of the poster itself
+            photo['image'] = pick_image(photo['image'], attachments)
     background = manifest.get('background')
     if background:
         spec = background if isinstance(background, dict) else {'path': background}

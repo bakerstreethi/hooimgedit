@@ -511,21 +511,67 @@ def photo_mask(img_bgr, polygon, paper_bgr, band=14, tolerance=30):
     return final
 
 
-def replace_photo(base_bgr, item, paper_bgr):
+def order_quad(points):
+    """Four points -> top-left, top-right, bottom-right, bottom-left."""
+    pts = np.array(points, 'float32')
+    by_y = pts[np.argsort(pts[:, 1])]
+    top, bottom = by_y[:2][np.argsort(by_y[:2, 0])], by_y[2:][np.argsort(by_y[2:, 0])]
+    return np.array([top[0], top[1], bottom[1], bottom[0]], 'float32')
+
+
+def crop_quad(origin_bgr, polygon, inset=0.0):
+    """Lift a (possibly tilted) four-sided area out of the picture as an upright image. inset trims a fraction of each side."""
+    quad = order_quad(polygon)
+    width = int(round((np.linalg.norm(quad[1]-quad[0])+np.linalg.norm(quad[2]-quad[3]))/2))
+    height = int(round((np.linalg.norm(quad[3]-quad[0])+np.linalg.norm(quad[2]-quad[1]))/2))
+    if width < 8 or height < 8:
+        raise ManifestError('A crop area is too small')
+    flat = cv2.warpPerspective(origin_bgr, cv2.getPerspectiveTransform(quad, np.array([[0, 0], [width, 0], [width, height], [0, height]], 'float32')), (width, height), flags=cv2.INTER_CUBIC)
+    if inset:
+        mx, my = int(width*inset), int(height*inset)
+        flat = flat[my:height-my, mx:width-mx]
+    return flat
+
+
+def load_photo(ref, origin_bgr):
+    """A photo reference is a file path, or {"crop": polygon} = take that area of the poster itself (reorder or reuse its pictures)."""
+    if isinstance(ref, dict) and ref.get('crop'):
+        if origin_bgr is None:
+            raise ManifestError('image.crop needs the poster itself')
+        crop = ref['crop']
+        if len(crop) == 4 and all(isinstance(v, (int, float)) for v in crop):
+            crop = [[crop[0], crop[1]], [crop[2], crop[1]], [crop[2], crop[3]], [crop[0], crop[3]]]
+        if len(crop) != 4:
+            raise ManifestError('image.crop must be a box [x0,y0,x1,y1] or four corner points')
+        return crop_quad(origin_bgr, crop, float(ref.get('inset', 0.03)))
+    new = cv2.imread(str(Path(ref).expanduser()))
+    if new is None:
+        raise ManifestError(f'Cannot read photo {ref}')
+    return new
+
+
+def replace_photo(base_bgr, item, paper_bgr, origin_bgr=None):
     h, w = base_bgr.shape[:2]
     polygon = [[int(min(w-1, max(0, p[0]))), int(min(h-1, max(0, p[1])))] for p in item['polygon']]
     if len(polygon) < 3:
         raise ManifestError('A photo polygon needs at least 3 points')
-    new = cv2.imread(str(Path(item['image']).expanduser()))
-    if new is None:
-        raise ManifestError(f"Cannot read photo {item['image']}")
-    mask = photo_mask(base_bgr, polygon, paper_bgr)
+    new = load_photo(item['image'], origin_bgr if origin_bgr is not None else base_bgr)
+    mask = photo_mask(base_bgr, polygon, paper_bgr, band=int(item.get('band', 14)))
     ys, xs = np.where(mask > 0)
     if len(xs) == 0:
         raise ManifestError('Photo polygon covers nothing; check its points')
     x0, y0, x1, y1 = xs.min(), ys.min(), xs.max()+1, ys.max()+1
-    fitted = np.zeros_like(base_bgr)
-    fitted[y0:y1, x0:x1] = cover(new, x1-x0, y1-y0, item.get('focus', (0.5, 0.5)), item.get('zoom', 1.0))
+    if len(polygon) == 4 and item.get('tilt', True):
+        # a four-sided area keeps its tilt: the new picture is fitted upright, then laid onto the quad
+        quad = order_quad(polygon)
+        qw = int(round((np.linalg.norm(quad[1]-quad[0])+np.linalg.norm(quad[2]-quad[3]))/2))
+        qh = int(round((np.linalg.norm(quad[3]-quad[0])+np.linalg.norm(quad[2]-quad[1]))/2))
+        upright = cover(new, max(qw, 8), max(qh, 8), item.get('focus', (0.5, 0.5)), item.get('zoom', 1.0))
+        matrix = cv2.getPerspectiveTransform(np.array([[0, 0], [qw, 0], [qw, qh], [0, qh]], 'float32'), quad)
+        fitted = cv2.warpPerspective(upright, matrix, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    else:
+        fitted = np.zeros_like(base_bgr)
+        fitted[y0:y1, x0:x1] = cover(new, x1-x0, y1-y0, item.get('focus', (0.5, 0.5)), item.get('zoom', 1.0))
     alpha = cv2.GaussianBlur(mask.astype('float32')/255, (0, 0), 0.8)[..., None]
     return (base_bgr*(1-alpha)+fitted*alpha).astype('uint8'), float((mask > 0).mean())
 
@@ -608,8 +654,8 @@ def recompose(source_path, manifest, data_dir, find_font):
         paper = sample_color(img, manifest['paper']) if manifest.get('paper') else np.array([235, 225, 205], 'float32')
         report['photos'] = []
         for item in photos:
-            base, covered = replace_photo(base, item, paper)
-            report['photos'].append({'image': Path(item['image']).name, 'area': round(covered, 3)})
+            base, covered = replace_photo(base, item, paper, img)
+            report['photos'].append({'image': 'crop' if isinstance(item['image'], dict) else Path(item['image']).name, 'area': round(covered, 3)})
 
     old_text = np.zeros((h, w), np.uint8)
     for _, _, style in styles:
