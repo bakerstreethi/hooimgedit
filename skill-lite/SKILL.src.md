@@ -87,13 +87,25 @@ Look at each text line and decide before writing the manifest:
 
 Say which lines you treated as plain and which as stylised, so the person is not surprised.
 
-## Step 1: look once, take inventory in words, then write `manifest.json`
+## Step 1: take the picture apart into layers, then write `manifest.json`
+
+Your job is to split the picture into layers and say roughly where each one is. You look once and give rough pixel coordinates; the code does the pixel work (erases old lettering, lifts foreground things out with a saliency model plus GrabCut, fills the holes they leave, measures fonts and colours). So be generous in what you list and rough in where.
 
 Get the picture size (`python3 -c "from PIL import Image;print(Image.open('POSTER.png').size)"`) and look at the picture. Work in two passes. **Do pass A before any JSON.**
 
-**Pass A: inventory in plain words.** Sweep the picture in order: top band, middle, bottom, then the corners and edges. For each *distinct thing* write one line: what it is and roughly where. A distinct thing is anything the person might want to move, delete, retype or replace on its own, or that would be ruined if the backdrop were replaced. Count lettering line by line (a two-line headline is two things; so is each line of a paragraph, a button label, a web address, small print). Small things count as much as big ones. You cannot know in advance what a picture contains, so there is no fixed list: write down what is actually there.
+**Pass A: inventory in words.** Sweep the picture top band, middle, bottom, then corners and edges. Write one line per thing: number, what it is, its kind, rough position. The kinds are an open list; pick the closest and add your own if none fits:
 
-**Pass B: one `elements` entry per line of your inventory.** Then check: go through the Pass A lines and confirm each one has an entry and that nothing was dropped because it felt minor. Whatever you do not list stays baked into the background, and vanishes if the person replaces the background. For a stylised word the box covers the whole word, not one letter. You decide what each thing is and what happens to it; the code only cuts, erases and measures.
+- **Text block**: every line or block of lettering: each headline line, quote line, button label, web address, line of small print. Count them one by one.
+- **Picture area**: a photo window, QR code, logo or screenshot: a flat area someone may swap for another picture. Note its shape (rectangle, circle, blob).
+- **Foreground subject**: a person, animal, vehicle, product, plant: anything standing in front of the backdrop with its own outline.
+- **Sticker, icon, badge, ribbon, doodle, sparkle, frame, shape, other decoration**: small things with their own outline.
+- **Background**: whatever is left. It is the base picture and can be replaced as a whole.
+
+How to decide whether something gets its own line: would the person want to retype it, swap it, move it, delete it, or keep it on top when the backdrop is replaced? If yes, it needs its own line. When unsure, list it: an extra layer costs nothing, a missing one vanishes with the background.
+
+**Pass B: one `elements` entry per line of the inventory** (fields below). Then check: the number of entries equals the number of inventory lines, so nothing was dropped because it looked minor. Include a thing's own outline in its box (a sticker's white edge, a drop shadow), or a rim of it stays behind. A stylised word gets one box around the whole word, not one letter.
+
+If the tool returns a warning or error for one element, keep every other element and change only that one (for example `"mode": "rect"` for a cutout the model cannot see). A manifest simplified to get past an error is a failed result: say what failed instead of handing it over.
 
 Write the inventory as an `elements` list. Coordinates are pixels of the picture as you see it; boxes are `[x0,y0,x1,y1]`; rough is fine, tight is better.
 
