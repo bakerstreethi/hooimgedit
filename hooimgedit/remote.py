@@ -352,12 +352,20 @@ def make_poster(upload_id, manifest, size, attachments):
     HOOIMGEDIT_DEFER_EDITOR=1) and the editor link waits for them."""
     from PIL import Image
     from hooimgedit.render import render_document
+    clock = [time.time()]
+    marks = {}
+
+    def lap(name):
+        now = time.time()
+        marks[name] = round(now-clock[0], 2)
+        clock[0] = now
     image = upload_dir()/(upload_id+'.png')
     _localize(image)
     if not image.is_file():
         raise ValueError('Unknown or expired uploadId')
     with Image.open(image) as picture:
         actual = list(picture.size)
+    lap('open')
     manifest = scale_manifest(manifest, size, actual)
     for photo in manifest.get('photos') or []:
         if photo.get('image') and not (isinstance(photo['image'], dict) and photo['image'].get('crop')):
@@ -376,9 +384,12 @@ def make_poster(upload_id, manifest, size, attachments):
         document = None
     else:
         document = service.layers_poster(image, manifest, lite=True, save=False)
+        lap('layers')
         png, warnings = render_document(document)
+        lap('compose')
         target.write_bytes(png)
         document.setdefault('warnings', []).extend(warnings)
+    lap('write')
     if defer and not service.doc_path(identifier).is_file():
         building_path(identifier).write_text('building')
         threading.Thread(target=_build_editor, args=(image, manifest, identifier), daemon=True).start()
@@ -391,6 +402,7 @@ def make_poster(upload_id, manifest, size, attachments):
         full = service.layers_poster(image, manifest)
         if document is not None:
             full['unlisted'] = document.get('unlisted') or full.get('unlisted')
+    full['timings'] = marks
     return full, out_id, target
 
 
@@ -458,13 +470,15 @@ def call_tool(name, args, base):
                              'to get past this: a simplified manifest is a failed result. Tell the person what failed, or retry once with only the '
                              'failing element changed (e.g. mode "rect" for a cutout).')
         link = f"{base}/e/{document['id']}?k={doc_key(document['id'])}"
+        _t = time.time()
         storage_hook(target)
+        document.setdefault('timings', {})['publish'] = round(time.time()-_t, 2)
         cutouts = sum(1 for f in document['imageFrames'] if f.get('kind') == 'cutout')
         building = bool(document.get('building'))
         result = {'imageUrl': f"{base}/out/{out_id}.png?k={doc_key(out_id)}", 'editorUrl': link, 'documentId': document['id'], 'textLayers': document['counts'][0] if building else len(document['layers']),
                   'photoFrames': document['counts'][1] if building else len(document['imageFrames']), 'cutoutLayers': document['counts'][2] if building else cutouts,
                   'warnings': document.get('warnings') or [], 'unlistedPictures': document.get('unlisted') or [],
-                  'editorReady': not building, 'next': 'Show imageUrl to the person as an image (that is the finished picture) and offer editorUrl for fine tuning (it opens within a minute after the picture; if it says it is preparing, wait): click text to retype it, drop pictures onto photo areas. Do not regenerate, crop or composite anything yourself.'}
+                  'editorReady': not building, 'timings': document.get('timings'), 'next': 'Show imageUrl to the person as an image (that is the finished picture) and offer editorUrl for fine tuning (it opens within a minute after the picture; if it says it is preparing, wait): click text to retype it, drop pictures onto photo areas. Do not regenerate, crop or composite anything yourself.'}
         if not building and not document['layers']:
             result['note'] = ('No text layers were made. If the poster has lettering you did not list, anything unlisted stays in the background '
                               'and disappears when the person replaces it; add it and call again. If the poster has no lettering, ignore this.')
