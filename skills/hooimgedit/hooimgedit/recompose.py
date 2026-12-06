@@ -416,9 +416,22 @@ def measure_text_style(img_bgr, box, ring=6):
             'strokeWidth': round(width, 1), 'lineHeight': y1-y0, 'mask': text}
 
 
+def inpaint_near(img_bgr, hole):
+    """Telea inpaint of the 0/255 `hole`, computed on the neighbourhood of the hole only (same result, much less work)."""
+    ys, xs = np.where(hole > 0)
+    if len(xs) == 0:
+        return img_bgr.copy()
+    h, w = img_bgr.shape[:2]
+    margin = 16
+    x0, y0, x1, y1 = max(0, xs.min()-margin), max(0, ys.min()-margin), min(w, xs.max()+1+margin), min(h, ys.max()+1+margin)
+    out = img_bgr.copy()
+    out[y0:y1, x0:x1] = cv2.inpaint(np.ascontiguousarray(img_bgr[y0:y1, x0:x1]), np.ascontiguousarray(hole[y0:y1, x0:x1]), 5, cv2.INPAINT_TELEA)
+    return out
+
+
 def erase(img_bgr, mask):
-    grown = cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
-    return cv2.inpaint(img_bgr, grown, 5, cv2.INPAINT_TELEA)
+    """Fill the masked pixels (a little grown) from their surroundings."""
+    return inpaint_near(img_bgr, cv2.dilate(mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))))
 
 
 def cover(image_bgr, width, height, focus=(0.5, 0.5), zoom=1.0):
@@ -533,13 +546,19 @@ def sample_color(img_bgr, point, radius=4):
 
 def photo_mask(img_bgr, polygon, paper_bgr, band=14, tolerance=30):
     """Rough polygon from the host AI -> exact photo area: the inside stays, and in a band around the outline
-    anything that looks like the paper (torn white edge included) is left alone."""
-    h, w = img_bgr.shape[:2]
+    anything that looks like the paper (torn white edge included) is left alone. Computed in the neighbourhood of the polygon only."""
+    H, W = img_bgr.shape[:2]
+    pts = np.array(polygon, np.int32)
+    pad = 2*band+8
+    x0, y0 = max(0, int(pts[:, 0].min())-pad), max(0, int(pts[:, 1].min())-pad)
+    x1, y1 = min(W, int(pts[:, 0].max())+pad+1), min(H, int(pts[:, 1].max())+pad+1)
+    crop = np.ascontiguousarray(img_bgr[y0:y1, x0:x1])
+    h, w = crop.shape[:2]
     inside = np.zeros((h, w), np.uint8)
-    cv2.fillPoly(inside, [np.array(polygon, np.int32)], 255)
+    cv2.fillPoly(inside, [pts-np.array([x0, y0], np.int32)], 255)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2*band+1, 2*band+1))
     core, outer = cv2.erode(inside, kernel), cv2.dilate(inside, kernel)
-    lab = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB).astype('float32')
+    lab = cv2.cvtColor(crop, cv2.COLOR_BGR2LAB).astype('float32')
     paper_lab = cv2.cvtColor(np.uint8([[paper_bgr]]), cv2.COLOR_BGR2LAB).astype('float32')[0, 0]
     paperish = np.linalg.norm(lab-paper_lab, axis=2) < tolerance
     final = np.where((core > 0) | ((outer > 0) & (core == 0) & ~paperish), 255, 0).astype('uint8')
@@ -548,7 +567,9 @@ def photo_mask(img_bgr, polygon, paper_bgr, band=14, tolerance=30):
     count, labels, stats, _ = cv2.connectedComponentsWithStats(final)
     if count > 1:
         final = np.where(labels == 1+int(np.argmax(stats[1:, 4])), 255, 0).astype('uint8')
-    return final
+    full = np.zeros((H, W), np.uint8)
+    full[y0:y1, x0:x1] = final
+    return full
 
 
 def ellipse_mask(polygon, shape):
@@ -1009,7 +1030,7 @@ def build_layers(source_path, manifest, data_dir, find_font, lite=False):
         rgba = np.dstack([np.full_like(alpha, 255)]*3 + [alpha])
         # The spot the thing leaves: filled from its surroundings, so moving or replacing it exposes plain backdrop.
         hole = cv2.dilate(mask, np.ones((9, 9), np.uint8))
-        filled = cv2.inpaint(img, hole, 5, cv2.INPAINT_TELEA)
+        filled = inpaint_near(img, hole)
         pad = 8
         px0, py0, px1, py1 = max(0, x0-pad), max(0, y0-pad), min(w, x1+pad), min(h, y1+pad)
         patch = np.dstack([filled[py0:py1, px0:px1], cv2.GaussianBlur(hole[py0:py1, px0:px1], (0, 0), 1.0)])

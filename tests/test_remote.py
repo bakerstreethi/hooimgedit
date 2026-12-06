@@ -432,6 +432,7 @@ class DeferredEditorTest(unittest.TestCase):
                 if service.doc_path(doc_id).is_file():
                     break
                 time.sleep(0.1)
+            self.assertTrue(service.doc_path(doc_id).is_file(), remote.building_path(doc_id).read_text() if remote.building_path(doc_id).is_file() else 'no document, no marker')
             document = service.read_doc(doc_id)
             self.assertEqual(len(document['layers']), 1)
             self.assertTrue(any(f.get('kind') == 'cutout' for f in document['imageFrames']))      # the editor has every layer, not only the changed ones
