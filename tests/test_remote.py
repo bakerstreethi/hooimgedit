@@ -380,3 +380,22 @@ class NoTextNoteTest(RemoteTest):
         self.assertIn('note', result)
         doc = service.read_doc(result['documentId'])
         self.assertGreaterEqual(len(doc['originalPalette']), 2)      # palette comes from the picture
+
+
+class RecomposeToolTest(RemoteTest):
+    def test_finished_png_comes_back_as_a_link(self):
+        from PIL import Image
+        upload_id = remote.store_image(poster_bytes())
+        photo_id = remote.store_image(poster_bytes())
+        manifest = {'elements': [{'label': 'title', 'action': 'text', 'box': [20, 20, 200, 60], 'text': 'NEW', 'changed': True}],
+                    'photos': [{'polygon': [[20, 80], [280, 80], [280, 200], [20, 200]], 'image': 'attachment:1'}]}
+        out_id, target = remote.build_png(upload_id, remote.clean_manifest(manifest, recompose=True), [300, 300], [photo_id])
+        self.assertTrue(target.is_file())
+        with Image.open(target) as picture:
+            self.assertEqual(picture.format, 'PNG')
+
+    def test_unknown_attachment_is_a_readable_error(self):
+        upload_id = remote.store_image(poster_bytes())
+        manifest = {'photos': [{'polygon': [[20, 80], [280, 80], [280, 200], [20, 200]], 'image': 'attachment:3'}]}
+        with self.assertRaises(ValueError):
+            remote.build_png(upload_id, remote.clean_manifest(manifest, recompose=True), None, [])

@@ -35,11 +35,13 @@ from . import service
 
 MAX_BYTES = int(float(os.environ.get('HOOIMGEDIT_MAX_UPLOAD_MB', '12'))*1024*1024)
 MANIFEST_KEYS = {'texts', 'photos', 'subjects', 'cutouts', 'elements', 'notes', 'paper', 'font', 'textDefaults'}
+RECOMPOSE_KEYS = MANIFEST_KEYS | {'background', 'decor', 'outline', 'seed'}
 PROTOCOL = '2025-11-25'
 GUIDE = (
     'USE THIS, not image generation, whenever the person gives you an existing picture (an upload or an earlier result) and wants anything in it changed: translate or retype its text, change a title, price or date, swap a photo, person or background, add a QR code or logo. The rest of the picture stays exactly as it is; regenerating redraws and corrupts it. The person never has to name this tool. HooImgEdit turns a finished picture into a click-to-edit editor. To use it: look at the picture ONCE and take inventory of EVERYTHING '
     'you can see, by taking the picture apart into layers. Two passes; finish pass A before writing any JSON. PASS A, in plain words: sweep top band, middle, bottom, corners and edges, one line per thing with its kind and rough position. Kinds (an open list, add your own): text block (EVERY line of lettering counted one by one: headline lines, quote lines, button labels, web addresses, small print); picture area (photo window, QR code, logo: something to swap, note its shape); foreground subject (person, animal, vehicle, product, plant: anything in front of the backdrop with its own outline); sticker, icon, badge, ribbon, doodle, sparkle, frame or other decoration; background (the rest). A thing gets its own line if the person might retype, swap, move or delete it, or want it kept on top when the backdrop is replaced; when unsure, list it, because a missing layer vanishes with the background. PASS B: one elements entry per Pass A line, then check the counts match. Include a thing\'s own outline (sticker edge, shadow) in its box; a stylised word gets one box around the whole word. If one element errors, keep the others and change only that one (e.g. mode rect); a manifest simplified to get past an error is a failed result, report it instead. '
-    'then call open_poster_editor with a manifest of rough coordinates (pixels of the picture you saw; also pass imageSize [w,h]): '
+    'If the person wants the FINISHED picture back as an image (not an editor), call recompose_poster with the same kind of inventory instead: it returns a link to the edited PNG, so never fall back to image generation. Otherwise '
+    'call open_poster_editor with a manifest of rough coordinates (pixels of the picture you saw; also pass imageSize [w,h]): '
     'elements [{label: your own name for the thing, action: text|image|cutout|background, box:[x0,y0,x1,y1] or polygon, '
     'text: for action text, the wording exactly as printed now; stylised: true for hand-drawn, outlined or 3-D lettering}]. '
     'text = real text to retype; image = a picture area to replace; cutout = any thing that sits in front of something and should be movable or '
@@ -225,22 +227,23 @@ def check_shapes(manifest):
     return manifest
 
 
-def clean_manifest(manifest):
+def clean_manifest(manifest, recompose=False):
     if not isinstance(manifest, dict):
         raise ValueError('manifest must be an object')
-    extra = set(manifest) - MANIFEST_KEYS
+    extra = set(manifest) - (RECOMPOSE_KEYS if recompose else MANIFEST_KEYS)
     if extra:
         raise ValueError('Unsupported manifest keys for the hosted service: ' + ', '.join(sorted(extra)))
     from .recompose import normalize_manifest
     manifest = normalize_manifest(json.loads(json.dumps(manifest)))
-    for photo in manifest.get('photos') or []:
-        photo.pop('image', None)       # no server file paths; the person drops pictures in the editor
+    if not recompose:
+        for photo in manifest.get('photos') or []:
+            photo.pop('image', None)       # no server file paths; the person drops pictures in the editor
     if len(manifest.get('texts') or []) > 80 or len(manifest.get('photos') or []) > 20 or len(manifest.get('cutouts') or []) > 30:
         raise ValueError('Too many texts or photos')
     return check_shapes(manifest)
 
 
-SCALE_KEYS = {'box', 'styleBox', 'polygon', 'paper', 'exclude'}
+SCALE_KEYS = {'box', 'styleBox', 'polygon', 'paper', 'exclude', 'place', 'source'}
 
 
 def _scale(value, fx, fy):
@@ -259,7 +262,7 @@ def scale_manifest(manifest, size, actual):
     if abs(fx-1) < .005 and abs(fy-1) < .005:
         return manifest
     out = json.loads(json.dumps(manifest))
-    for group in ('texts', 'photos', 'subjects', 'cutouts'):
+    for group in ('texts', 'photos', 'subjects', 'cutouts', 'decor'):
         for item in out.get(group) or []:
             for key in SCALE_KEYS & set(item):
                 item[key] = _scale(item[key], fx, fy)
@@ -283,11 +286,79 @@ def build_document(upload_id, manifest, size=None):
     return service.layers_poster(image, scale_manifest(manifest, size, actual))
 
 
+def storage_hook(path):
+    """Overridden by the hosted layer to mirror files to object storage."""
+
+
+def pick_image(ref, attachments):
+    """'attachment:N', an uploadId or an https URL -> path of a stored upload."""
+    if not isinstance(ref, str) or not ref:
+        raise ValueError('image must be "attachment:N", an uploadId or an https URL')
+    if ref.startswith('attachment:'):
+        try:
+            return str(upload_dir()/(attachments[int(ref.split(':', 1)[1])-1]+'.png'))
+        except (ValueError, IndexError):
+            raise ValueError(f'{ref}: pass that picture in `photos` (1 = the first attached file)')
+    if ref.startswith('https://'):
+        return str(upload_dir()/(fetch_image(ref)+'.png'))
+    if ref.isalnum() and len(ref) == 24 and (upload_dir()/(ref+'.png')).is_file():
+        return str(upload_dir()/(ref+'.png'))
+    raise ValueError(f'Unknown picture {ref[:40]!r}: use "attachment:N", an uploadId or an https URL')
+
+
+def build_png(upload_id, manifest, size, attachments):
+    """The finished poster: same manifest idea as the editor, pixels written by recompose."""
+    from PIL import Image
+    image = upload_dir()/(upload_id+'.png')
+    if not image.is_file():
+        raise ValueError('Unknown or expired uploadId')
+    with Image.open(image) as picture:
+        actual = list(picture.size)
+    manifest = scale_manifest(manifest, size, actual)
+    for photo in manifest.get('photos') or []:
+        if not photo.get('image'):
+            raise ValueError('Every photos entry needs image: "attachment:1" (a picture to put there)')
+        photo['image'] = pick_image(photo['image'], attachments)
+    background = manifest.get('background')
+    if background:
+        spec = background if isinstance(background, dict) else {'path': background}
+        spec = dict(spec, path=pick_image(spec.get('path'), attachments))
+        manifest['background'] = spec
+    out_id = secrets.token_hex(12)
+    target = service.DATA/'exports'/(out_id+'.png')
+    service.recompose_poster(image, manifest, str(target))
+    return out_id, target
+
+
 def call_tool(name, args, base):
     if name == 'create_upload':
         ticket = make_ticket()
         return {'uploadUrl': f'{base}/upload/{ticket}', 'method': 'POST', 'expiresInSeconds': 900,
                 'browserPage': 'Open uploadUrl in a browser to pick the file by hand.'}
+    if name == 'recompose_poster':
+        manifest = clean_manifest(args.get('manifest'), recompose=True)
+        upload_id = args.get('uploadId')
+        file_ref = args.get('image')
+        if upload_id is None and isinstance(file_ref, dict) and isinstance(file_ref.get('download_url'), str):
+            upload_id = fetch_image(file_ref['download_url'], allow_redirects=True)
+        if upload_id is None and args.get('imageUrl'):
+            upload_id = fetch_image(args['imageUrl'])
+        if not isinstance(upload_id, str) or not upload_id.isalnum() or len(upload_id) != 24:
+            raise ValueError('Give the poster as image (attached file), imageUrl or uploadId')
+        attachments = []
+        for ref in args.get('photos') or []:
+            if isinstance(ref, dict) and isinstance(ref.get('download_url'), str):
+                attachments.append(fetch_image(ref['download_url'], allow_redirects=True))
+        try:
+            out_id, target = build_png(upload_id, manifest, args.get('imageSize'), attachments)
+        except ValueError:
+            raise
+        except Exception as error:
+            raise ValueError(f'The picture could not be made ({type(error).__name__}: {error}). Do NOT switch to image generation and do not '
+                             'drop subjects or text to get past this: say what failed, or retry once changing only the failing element (e.g. mode "rect").')
+        storage_hook(target)
+        return {'imageUrl': f"{base}/out/{out_id}.png?k={doc_key(out_id)}", 'next': 'Show imageUrl to the person as an image, '
+                'and offer to change any word, picture or the background. Do not regenerate the picture.'}
     if name == 'open_poster_editor':
         if args.get('path'):
             raise ValueError('The hosted service does not read server paths; use uploadId or imageUrl')
@@ -396,6 +467,14 @@ def make_handler(base_url):
                         if done and service.doc_path(done).is_file():
                             return self.send(302, b'', 'text/plain', {'Location': f'/?token={doc_key(done)}&id={done}'})
                     return self.send(302, b'', 'text/plain', {'Location': f'/?token={key}&id={doc_id}'})
+                if route.startswith('/out/') and route.endswith('.png'):
+                    out_id = route[5:-4]
+                    if not out_id.isalnum() or len(out_id) != 24 or not self.key_ok(out_id, query.get('k', [''])[0]):
+                        return self.send(403, {'error': 'Invalid picture link'})
+                    path = service.DATA/'exports'/(out_id+'.png')
+                    if not path.is_file():
+                        return self.send(404, {'error': 'Picture expired'})
+                    return self.send(200, path.read_bytes(), 'image/png', {'Cache-Control': 'private, max-age=3600'})
                 if route.startswith('/upload/'):
                     if not ticket_ok(route[8:]):
                         return self.send(403, {'error': 'Upload address expired or invalid'})
@@ -476,7 +555,7 @@ def make_handler(base_url):
                 elif method == 'ping':
                     result = {}
                 elif method == 'tools/list':
-                    result = {'tools': [dict(t, _meta={'ui': {'resourceUri': EDITOR_URI}, 'openai/fileParams': ['image']}) if t['name'] == 'open_poster_editor' else t for t in TOOLS]}
+                    result = {'tools': [dict(t, _meta={'ui': {'resourceUri': EDITOR_URI}, 'openai/fileParams': ['image']}) if t['name'] == 'open_poster_editor' else dict(t, _meta={'openai/fileParams': ['image', 'photos']}) if t['name'] == 'recompose_poster' else t for t in TOOLS]}
                 elif method == 'resources/list':
                     result = {'resources': [{'uri': EDITOR_URI, 'name': 'HooImgEdit poster editor', 'mimeType': APP_MIME}]}
                 elif method == 'resources/read':
