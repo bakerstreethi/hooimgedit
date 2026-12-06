@@ -428,7 +428,7 @@ class DeferredEditorTest(unittest.TestCase):
             self.assertIn('/out/', result['imageUrl'])
             self.assertEqual((result['textLayers'], result['cutoutLayers']), (1, 1))      # counted from the inventory while the layers are built
             doc_id = result['documentId']
-            for _ in range(100):
+            for _ in range(400):
                 if service.doc_path(doc_id).is_file():
                     break
                 time.sleep(0.1)

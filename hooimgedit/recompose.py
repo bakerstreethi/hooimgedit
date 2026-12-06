@@ -987,11 +987,13 @@ def build_layers(source_path, manifest, data_dir, find_font, lite=False):
                  'clip': _clip_path(mask[y0:y1, x0:x1]), 'mask': 'polygon', 'origin': 'host-model-manifest', 'rotation': 0}
         if item.get('image'):          # optional: arrive with the new picture already in (a file, or {crop: area of the poster})
             new = load_photo(item['image'], img)
-            tilt = 99.0
-            if len(polygon) == 4:
+            upright = len(polygon) != 4 or item.get('shape') == 'ellipse'
+            if not upright:        # four corners: upright only if each corner sits on a corner of their bounding box (no tilt, no skew)
                 quad = order_quad(polygon)
-                tilt = abs(float(np.degrees(np.arctan2(quad[1][1]-quad[0][1], quad[1][0]-quad[0][0]))))
-            if (len(polygon) != 4 or tilt < 2.0) and item.get('tilt', True) is not False or len(polygon) != 4:
+                bx0, by0, bx1, by1 = quad[:, 0].min(), quad[:, 1].min(), quad[:, 0].max(), quad[:, 1].max()
+                corners = np.array([[bx0, by0], [bx1, by0], [bx1, by1], [bx0, by1]], 'float32')
+                upright = float(np.abs(quad-corners).max()) <= 0.015*max(bx1-bx0, by1-by0) or item.get('tilt') is False
+            if upright:
                 # an upright window keeps the WHOLE new picture: nothing is cropped away, it can be moved and zoomed inside the window
                 longest = max(new.shape[:2])
                 keep_new = cv2.resize(new, None, fx=1600/longest, fy=1600/longest, interpolation=cv2.INTER_AREA) if longest > 1600 else new
