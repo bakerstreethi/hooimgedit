@@ -102,6 +102,26 @@ TOOLS = [
                    'required': ['download_url', 'file_id'], 'additionalProperties': False},
          'imageSize': {'type': 'array', 'items': {'type': 'number'}, 'description': '[width, height] of the picture the manifest coordinates refer to; the service rescales if the file picked later has another size'},
          'manifest': {'type': 'object'}}, 'required': ['manifest']}},
+    {'name': 'recompose_poster',
+     'description': 'Use this when the person wants the FINISHED picture back as an image, with certain text retyped and/or pictures swapped and everything else untouched. '
+                    'Give the poster (image = the attached file, or uploadId / imageUrl) and the same kind of manifest as open_poster_editor: manifest.elements covering everything you see '
+                    '(text with its current wording and the new wording in text, image areas with a polygon of four corners that keeps tilt, cutouts, background). '
+                    'To swap a picture put the new picture in the element as image: an attached photo (list the attachments in photos, then "attachment:1", "attachment:2" ...), an https URL, or {"crop": polygon} to reuse another area of the poster itself. '
+                    'Elements you do not change stay as pixels of the original. The reply holds imageUrl of the finished PNG: show it to the person as an image and offer to change anything. '
+                    'If it fails, say what failed and change only that element; do not switch to image generation and do not simplify the manifest. '
+                    'If this tool is blocked, do NOT regenerate the picture and do NOT write your own editor page; tell the person plainly what was blocked.',
+     'inputSchema': {'type': 'object', 'properties': {
+         'uploadId': {'type': 'string'}, 'imageUrl': {'type': 'string', 'description': 'https URL of the poster (alternative to uploadId)'},
+         'image': {'type': 'object', 'description': 'The attached poster picture, when the host passes files to tools (ChatGPT)',
+                   'properties': {'download_url': {'type': 'string'}, 'file_id': {'type': 'string'},
+                                  'mime_type': {'type': 'string'}, 'file_name': {'type': 'string'}},
+                   'required': ['download_url', 'file_id'], 'additionalProperties': False},
+         'photos': {'type': 'array', 'description': 'Other attached pictures to place into image areas, referred to as "attachment:1", "attachment:2"',
+                    'items': {'type': 'object', 'properties': {'download_url': {'type': 'string'}, 'file_id': {'type': 'string'},
+                                                                'mime_type': {'type': 'string'}, 'file_name': {'type': 'string'}},
+                              'required': ['download_url', 'file_id']}},
+         'imageSize': {'type': 'array', 'items': {'type': 'number'}, 'description': '[width, height] of the picture the manifest coordinates refer to'},
+         'manifest': {'type': 'object'}}, 'required': ['manifest']}},
 ]
 
 

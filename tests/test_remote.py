@@ -68,7 +68,7 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(rpc(self.base, 'tools/list')[0], 401)
         self.assertEqual(rpc(self.base, 'tools/list', key='wrong')[0], 401)
         status, body = rpc(self.base, 'tools/list', key='k1')
-        self.assertEqual([t['name'] for t in body['result']['tools']], ['create_upload', 'open_poster_editor'])
+        self.assertEqual([t['name'] for t in body['result']['tools']], ['create_upload', 'open_poster_editor', 'recompose_poster'])
 
     def test_upload_then_editor_link(self):
         _, body = self.tool('create_upload', {})
@@ -399,3 +399,9 @@ class RecomposeToolTest(RemoteTest):
         manifest = {'photos': [{'polygon': [[20, 80], [280, 80], [280, 200], [20, 200]], 'image': 'attachment:3'}]}
         with self.assertRaises(ValueError):
             remote.build_png(upload_id, remote.clean_manifest(manifest, recompose=True), None, [])
+
+
+class ToolListTest(unittest.TestCase):
+    def test_recompose_poster_is_listed(self):
+        names = [t['name'] for t in remote.TOOLS]
+        self.assertEqual(names, ['create_upload', 'open_poster_editor', 'recompose_poster'])
