@@ -501,6 +501,8 @@ def recompose(source_path, manifest, data_dir, find_font):
     manifest = normalize_manifest(manifest)
     subjects = (manifest.get('subjects') or []) + [{'box': c['box'], 'mode': c.get('mode', 'auto')} for c in manifest.get('cutouts') or []]
     texts = manifest.get('texts') or []
+    if any(item.get('changed') for item in texts):
+        texts = [item for item in texts if item.get('changed')]    # lines the person did not change keep their real pixels
     decor = manifest.get('decor') or []
     photos = manifest.get('photos') or []
     background = manifest.get('background')

@@ -328,3 +328,23 @@ class ElementsTest(unittest.TestCase):
             out = cv2.imdecode(np.frombuffer(png, 'uint8'), cv2.IMREAD_COLOR)
             self.assertLess(abs(int(out[150, 110, 2])-int(out[150, 110, 0])), 60)  # old spot: no longer red, backdrop instead
             self.assertGreater(int(out[150, 330, 2]), 150)                       # new spot: the red thing is there
+
+
+class UnchangedLinesTest(unittest.TestCase):
+    def test_recompose_leaves_unchanged_lines_alone(self):
+        import cv2
+        import numpy as np
+        from hooimgedit.recompose import recompose
+        img = np.full((200, 400, 3), (230, 240, 250), np.uint8)
+        cv2.putText(img, 'ONE', (20, 60), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (30, 40, 160), 5)
+        cv2.putText(img, 'TWO', (20, 150), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (30, 40, 160), 5)
+        with tempfile.TemporaryDirectory() as tmp:
+            src, out = os.path.join(tmp, 's.png'), os.path.join(tmp, 'o.png')
+            cv2.imwrite(src, img)
+            manifest = {'texts': [{'box': [10, 15, 150, 75], 'text': 'ONE'},
+                                  {'box': [10, 105, 150, 165], 'text': 'NEW', 'changed': True}]}
+            from hooimgedit.render import find_font
+            png, report = recompose(src, manifest, tmp, find_font)
+            self.assertEqual([x['text'] for x in report['texts']], ['NEW'])
+            result = cv2.imdecode(np.frombuffer(png, 'uint8'), cv2.IMREAD_COLOR)
+            self.assertTrue((result[15:75, 10:150] == img[15:75, 10:150]).all())   # the untouched line is byte-identical
