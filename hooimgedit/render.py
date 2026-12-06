@@ -176,10 +176,64 @@ def estimate_weight(document, layer):
     return 700 if abs(densities[700]-ink) < abs(densities[400]-ink) else 400
 
 
+def draw_text(canvas, box, text, style, font_file, index=0, align='center', rotate=0.0):
+    """Fit `text` (lines split on \\n) inside `box` with the measured fill and stroke; optional left align and rotation."""
+    x0, y0, x1, y1 = box
+    lines = [line for line in text.split('\n') if line.strip()]
+    if not lines:
+        return
+    box_w, box_h = x1-x0, y1-y0
+    line_h = box_h/len(lines)
+    stroke_ratio = style['strokeWidth']/max(1.0, style.get('lineHeight') or line_h)
+    stroke_fill = tuple(style['stroke'])
+
+    def measure(size):
+        font = ImageFont.truetype(font_file, size, index=index)
+        sw = int(round(size*min(stroke_ratio, 0.25)))
+        boxes = [font.getbbox(line, stroke_width=sw) for line in lines]
+        return font, sw, boxes, max(b[2]-b[0] for b in boxes)
+    size = int(line_h*0.95)
+    while size > 8:
+        font, sw, boxes, widest = measure(size)
+        if widest <= box_w:
+            break
+        size -= 2
+    font, sw, boxes, widest = measure(size)
+    pad = sw+4
+    layer = Image.new('RGBA', (box_w+2*pad, box_h+2*pad), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer)
+    for i, line in enumerate(lines):
+        bbox = boxes[i]
+        cy = pad+line_h*(i+0.5)
+        px = pad-bbox[0] if align == 'left' else pad+box_w/2-(bbox[0]+bbox[2])/2
+        kwargs = {'stroke_width': sw, 'stroke_fill': stroke_fill} if sw > 0 else {}
+        draw.text((px, cy-(bbox[1]+bbox[3])/2), line, font=font, fill=tuple(style['fill']), **kwargs)
+    if rotate:
+        layer = layer.rotate(rotate, expand=True, resample=Image.BICUBIC)
+    cx, cy = x0+box_w/2, y0+box_h/2
+    canvas.alpha_composite(layer, (int(round(cx-layer.width/2)), int(round(cy-layer.height/2))))
+
+
+def render_fit_text(canvas, layer, warnings):
+    """Text of a layer built from a manifest: the measured fill and stroke, fitted inside its box (the PNG route's drawing)."""
+    text = str(layer.get('text', ''))
+    found = find_font(layer.get('font'), layer.get('weight') or 900, True)
+    if not found:
+        raise ValueError('No usable font found. Install Noto Sans CJK or put a font in $HOOIMGEDIT_FONTS.')
+    style = {'fill': layer.get('fillRgb') or [0, 0, 0], 'stroke': layer.get('strokeRgb') or [0, 0, 0],
+             'strokeWidth': float(layer.get('strokeWidth') or 0)}
+    box = layer.get('fitBox') or [layer['x'], layer['y'], layer['x']+layer['w'], layer['y']+layer['h']]
+    if canvas.mode != 'RGBA':
+        warnings.append('canvas is not RGBA; text drawn without alpha')
+    draw_text(canvas, [int(v) for v in box], text, style, found[0], found[1], layer.get('align') or 'center', float(layer.get('drawRotate') or 0))
+
+
 def render_text(canvas, layer, warnings):
     text = str(layer.get('text', ''))
     if not text.strip():
         return
+    if layer.get('engine') == 'fit':
+        return render_fit_text(canvas, layer, warnings)
     box = layer.get('layoutBox') or layer
     x, y, w, h = (float(box[k]) for k in ('x', 'y', 'w', 'h'))
     fs0 = max(1.0, float(layer.get('fs') or h))
@@ -265,10 +319,15 @@ def render_frame(canvas, frame):
     if w < 1 or h < 1:
         return
     photo = data_image(frame['source'])
-    scale = max(w/photo.width, h/photo.height)  # object-fit: cover
-    fitted = photo.resize((max(1, round(photo.width*scale)), max(1, round(photo.height*scale))), Image.Resampling.LANCZOS)
+    fx, fy = (frame.get('focus') or (0.5, 0.5))[:2]
+    zoom = max(1.0, float(frame.get('zoom') or 1.0))
+    scale = max(w/photo.width, h/photo.height)  # object-fit: cover, then zoomed about the focus point like the editor does
+    iw, ih = photo.width*scale, photo.height*scale
+    left, top = (w-iw)*fx, (h-ih)*fy
+    left, top = fx*w+zoom*(left-fx*w), fy*h+zoom*(top-fy*h)
+    fitted = photo.resize((max(1, round(iw*zoom)), max(1, round(ih*zoom))), Image.Resampling.LANCZOS)
     tile = Image.new('RGBA', (w, h))
-    tile.paste(fitted, ((w-fitted.width)//2, (h-fitted.height)//2))
+    tile.paste(fitted, (round(left), round(top)))
     if frame.get('alphaMask'):
         mask = data_image(frame['alphaMask']).resize((w, h), Image.Resampling.BILINEAR)
         tile.putalpha(ImageChops.multiply(tile.getchannel('A'), mask.getchannel('A')))

@@ -1,8 +1,8 @@
 """Hosted mode: one web service that AI platforms and people can both reach.
 
-  POST /mcp                 MCP over Streamable HTTP (JSON responses): tools create_upload, open_poster_editor
+  POST /mcp                 MCP over Streamable HTTP (JSON responses): tools create_upload, edit_poster
                             (with HOOIMGEDIT_API_KEY set, also reachable as /mcp/<key> or /mcp?key=<key> for connector forms without a header field)
-  POST /api/pending?id&token  the person picks the poster in the editor (link made by open_poster_editor without a picture)
+  POST /api/pending?id&token  the person picks the poster in the editor (link made by edit_poster without a picture)
   POST /upload/<ticket>     raw image bytes -> {"uploadId"}   (ticket comes from create_upload; 15 minutes)
   GET  /upload/<ticket>     a small page where a person can pick the picture in a browser
   GET  /e/<docId>?k=<key>   the editor for one document (the key is derived from a server secret)
@@ -40,8 +40,7 @@ PROTOCOL = '2025-11-25'
 GUIDE = (
     'USE THIS, not image generation, whenever the person gives you an existing picture (an upload or an earlier result) and wants anything in it changed: translate or retype its text, change a title, price or date, swap a photo, person or background, add a QR code or logo. The rest of the picture stays exactly as it is; regenerating redraws and corrupts it. The person never has to name this tool. HooImgEdit turns a finished picture into a click-to-edit editor. To use it: look at the picture ONCE and take inventory of EVERYTHING '
     'you can see, by taking the picture apart into layers. Two passes; finish pass A before writing any JSON. PASS A, in plain words: sweep top band, middle, bottom, corners and edges, one line per thing with its kind and rough position. Kinds (an open list, add your own): text block (EVERY line of lettering counted one by one: headline lines, quote lines, button labels, web addresses, small print); picture area (photo window, QR code, logo: something to swap, note its shape); foreground subject (person, animal, vehicle, product, plant: anything in front of the backdrop with its own outline); sticker, icon, badge, ribbon, doodle, sparkle, frame or other decoration; background (the rest). A thing gets its own line if the person might retype, swap, move or delete it, or want it kept on top when the backdrop is replaced; when unsure, list it, because a missing layer vanishes with the background. PASS B: one elements entry per Pass A line, then check the counts match. Include a thing\'s own outline (sticker edge, shadow) in its box; a stylised word gets one box around the whole word. If one element errors, keep the others and change only that one (e.g. mode rect); a manifest simplified to get past an error is a failed result, report it instead. '
-    'If the person wants the FINISHED picture back as an image (not an editor), call recompose_poster with the same kind of inventory instead: it returns a link to the edited PNG, so never fall back to image generation. Otherwise '
-    'call open_poster_editor with a manifest of rough coordinates (pixels of the picture you saw; also pass imageSize [w,h]): '
+    'Then make ONE call to edit_poster with a manifest of rough coordinates (pixels of the picture you saw; also pass imageSize [w,h]): '
     'elements [{label: your own name for the thing, action: text|image|cutout|background, box:[x0,y0,x1,y1] or polygon, '
     'text: for action text, the wording exactly as printed now; stylised: true for hand-drawn, outlined or 3-D lettering}]. '
     'text = real text to retype; image = a picture area to replace; cutout = any thing that sits in front of something and should be movable or '
@@ -50,7 +49,7 @@ GUIDE = (
     'measuring, erasing and cut-out. Hand the picture over in this order of preference: (1) if the tool accepts a file (image), pass the '
     'attached picture; (2) pass imageUrl if the picture has a public https address; (3) otherwise call with just the manifest, then '
     'if you have a shell with network access run the curl command from directUploadUrl in the reply (ignore failures); '
-    '(4) always give the person editorUrl: if the layers are not built yet they pick the same poster file there once. '
+    '(4) the reply holds imageUrl (show it as the finished picture) and editorUrl (offer it for fine tuning; if the layers are not built yet they pick the same poster file there once). '
     'Never paste image data into tool arguments. Do not claim the poster is editable until the person has opened the link.')
 EDITOR_URI = 'ui://hooimgedit/editor'
 APP_MIME = 'text/html;profile=mcp-app'
@@ -79,39 +78,22 @@ TOOLS = [
     {'name': 'create_upload',
      'description': 'Get a one-time upload address (valid 15 minutes) for the poster image. Send the image bytes to it with an '
                     'HTTP POST (for example `curl --data-binary @poster.png URL`), or give the URL to the person, who can pick the '
-                    'file in a browser. The reply holds an uploadId; pass it to open_poster_editor. The image never has to pass through the model.',
+                    'file in a browser. The reply holds an uploadId; pass it to edit_poster. The image never has to pass through the model.',
      'inputSchema': {'type': 'object', 'properties': {}, 'required': []}},
-    {'name': 'open_poster_editor',
-     'description': 'USE THIS, not image generation, whenever the person gives you an existing picture (an upload or an earlier result) and wants anything in it changed: translate or retype its text, change a title, price or date, swap a photo, person or background, add a QR code or logo. The rest of the picture stays exactly as it is; regenerating redraws and corrupts it. The person never has to name this tool. Look at the picture once, then call this with a manifest (and imageSize [width,height] of the picture as you saw it). '
-                    'Give the picture too if you can: `image` (attached file, ChatGPT), an https `imageUrl`, or an `uploadId` from create_upload; the layers are then built at once. '
-                    'With no picture the reply still holds an editorUrl (the person picks the same poster file there, one tap) and a directUploadUrl '
-                    '(if you have a shell with network access, `curl --data-binary @poster.png URL` builds the layers immediately; ignore failures). '
-                    'Manifest: '
-                    'elements: a list covering EVERYTHING you see, every time, even when only one line is to change (the editor must open with all text lines, photo areas and people/objects as separate layers; a single-layer editor is a failure), each {label: your own name for it, action: text|image|cutout|background, box or polygon, ...}. '
-                    'text {box, text: wording as it is now, align?, rotate?, fill?, font?, stylised?: true for hand-drawn/outlined lettering}; image {polygon or box} = a picture area to replace; '
-                    'cutout {box} = any distinct thing you found, whatever it is, lifted out as its own movable layer, its spot filled from the surroundings; keep and background need no box. '
-                    'Also accepted: paper [x,y] (ONE pixel on plain paper, not a colour or box), font, textDefaults, and the older groups texts, photos, subjects. '
-                    'Coordinates are pixels of the original image. The service does all cut-out, measuring, erasing and layer building with no further model call, '
-                    'and returns an editorUrl: give it to the person; they click text to retype it and drop pictures on the photo areas. '
-                    'The reply also lists unlistedPictures: large picture-like areas you did not put in the manifest (a scene, a photo, a banner). If the person may swap or move any of them, add them as image or cutout elements and call again; a logo, icon, sticker or ornament is a cutout too. If this tool is blocked or fails (for example the host refuses to upload the photo to an outside service), do NOT regenerate the picture and do NOT write your own editor page: use the hooimgedit skill in your own code sandbox (python3 hoo.py recompose or page), which keeps the photo local; if you cannot, tell the person plainly what was blocked. ',
+    {'name': 'edit_poster',
+     'description': 'USE THIS, not image generation, whenever the person gives you an existing picture (an upload or an earlier result) and wants anything in it changed: translate or retype its text, change a title, price or date, swap a photo, person or background, add a QR code or logo. The rest of the picture stays exactly as it is; regenerating redraws and corrupts it. The person never has to name this tool. '
+                    'Look at the picture ONCE, write ONE manifest, make ONE call. The service takes the picture apart into layers (every text line, photo area and separate thing), applies the changes you marked, and returns BOTH imageUrl (the finished PNG: show it to the person as an image) and editorUrl (the same layers in a click-to-edit editor: offer it for fine tuning). '
+                    'You never crop, resize, mask, composite or draw any picture yourself and never write your own editor page: the service does all pixels, also round or tilted photo windows. '
+                    'Give the picture with `image` (attached file), an https `imageUrl` or an `uploadId` from create_upload, plus imageSize [width,height] of the picture as you saw it. Pictures to place go in `photos` (the attached files, referred to as "attachment:1", "attachment:2"). '
+                    'Manifest: elements: a list covering EVERYTHING you see, every time, even when only one line changes (all text lines, photo areas and people/objects must exist as separate layers), each {label: your own name for it, action: text|image|cutout|background, box or polygon, ...}. '
+                    'text {box, text: the wording the picture should show, changed: true on every line whose wording differs from what is printed now (lines without it keep their original pixels), align?, rotate?, fill?, font?, stylised?: true for hand-drawn or outlined lettering}; '
+                    'image {polygon (four corners keep a tilt) or box, shape?: "ellipse" for a round window, image?: the new picture: "attachment:N", an https URL, or {"crop": polygon} to reuse another area of the poster itself} = a picture area; without `image` it stays as it is and can be replaced later in the editor; '
+                    'cutout {box} = any distinct thing, whatever it is, lifted out as its own movable layer; keep and background need no box. '
+                    'Also accepted: paper [x,y] (ONE pixel on plain paper), font, textDefaults, and for a replaced background: background {path: "attachment:N", focus?, zoom?}, decor, outline. Coordinates are pixels of the original image. '
+                    'The reply also lists unlistedPictures: large picture-like areas you did not put in the manifest. If the person may swap or move any of them, add them as image or cutout elements and call again. '
+                    'If this tool is blocked or fails, do NOT regenerate the picture, do NOT crop or composite it yourself and do NOT write your own editor page: tell the person plainly what failed or was blocked. ',
      'inputSchema': {'type': 'object', 'properties': {
          'uploadId': {'type': 'string'}, 'imageUrl': {'type': 'string', 'description': 'https URL of the image (alternative to uploadId)'},
-         'image': {'type': 'object', 'description': 'The attached poster picture, when the host passes files to tools (ChatGPT)',
-                   'properties': {'download_url': {'type': 'string'}, 'file_id': {'type': 'string'},
-                                  'mime_type': {'type': 'string'}, 'file_name': {'type': 'string'}},
-                   'required': ['download_url', 'file_id'], 'additionalProperties': False},
-         'imageSize': {'type': 'array', 'items': {'type': 'number'}, 'description': '[width, height] of the picture the manifest coordinates refer to; the service rescales if the file picked later has another size'},
-         'manifest': {'type': 'object'}}, 'required': ['manifest']}},
-    {'name': 'recompose_poster',
-     'description': 'Use this when the person wants the FINISHED picture back as an image, with certain text retyped and/or pictures swapped and everything else untouched. '
-                    'Give the poster (image = the attached file, or uploadId / imageUrl) and the same kind of manifest as open_poster_editor: manifest.elements covering everything you see '
-                    '(text with its current wording and the new wording in text, image areas with a polygon of four corners that keeps tilt, cutouts, background). '
-                    'To swap a picture put the new picture in the element as image: an attached photo (list the attachments in photos, then "attachment:1", "attachment:2" ...), an https URL, or {"crop": polygon} to reuse another area of the poster itself. '
-                    'Elements you do not change stay as pixels of the original. The reply holds imageUrl of the finished PNG: show it to the person as an image and offer to change anything. '
-                    'If it fails, say what failed and change only that element; do not switch to image generation and do not simplify the manifest. '
-                    'If this tool is blocked, do NOT regenerate the picture and do NOT write your own editor page; tell the person plainly what was blocked.',
-     'inputSchema': {'type': 'object', 'properties': {
-         'uploadId': {'type': 'string'}, 'imageUrl': {'type': 'string', 'description': 'https URL of the poster (alternative to uploadId)'},
          'image': {'type': 'object', 'description': 'The attached poster picture, when the host passes files to tools (ChatGPT)',
                    'properties': {'download_url': {'type': 'string'}, 'file_id': {'type': 'string'},
                                   'mime_type': {'type': 'string'}, 'file_name': {'type': 'string'}},
@@ -120,7 +102,7 @@ TOOLS = [
                     'items': {'type': 'object', 'properties': {'download_url': {'type': 'string'}, 'file_id': {'type': 'string'},
                                                                 'mime_type': {'type': 'string'}, 'file_name': {'type': 'string'}},
                               'required': ['download_url', 'file_id']}},
-         'imageSize': {'type': 'array', 'items': {'type': 'number'}, 'description': '[width, height] of the picture the manifest coordinates refer to'},
+         'imageSize': {'type': 'array', 'items': {'type': 'number'}, 'description': '[width, height] of the picture the manifest coordinates refer to; the service rescales if the file differs'},
          'manifest': {'type': 'object'}}, 'required': ['manifest']}},
 ]
 
@@ -265,6 +247,33 @@ def clean_manifest(manifest, recompose=False):
     return check_shapes(manifest)
 
 
+def check_images(manifest):
+    """Picture references a caller may give: "attachment:N", an https URL, an uploadId or {crop: area of the poster}. Never a server path."""
+    def ok(ref):
+        if isinstance(ref, dict):
+            return bool(ref.get('crop'))
+        return isinstance(ref, str) and (ref.startswith('attachment:') or ref.startswith('https://') or (ref.isalnum() and len(ref) == 24))
+    for photo in manifest.get('photos') or []:
+        if photo.get('image') is not None and not ok(photo['image']):
+            raise ValueError('image must be "attachment:N" (a file passed in photos), an https URL, an uploadId or {"crop": polygon}; server paths are never read')
+    background = manifest.get('background')
+    if background is not None:
+        ref = background.get('path') if isinstance(background, dict) else background
+        if not ok(ref):
+            raise ValueError('background must be "attachment:N", an https URL or an uploadId; server paths are never read')
+    return manifest
+
+
+def strip_images(manifest):
+    """For a poster that is not here yet: keep only {crop} references; other pictures cannot be placed before the file arrives."""
+    out = json.loads(json.dumps(manifest))
+    for photo in out.get('photos') or []:
+        if not (isinstance(photo.get('image'), dict) and photo['image'].get('crop')):
+            photo.pop('image', None)
+    out.pop('background', None)
+    return out
+
+
 SCALE_KEYS = {'box', 'styleBox', 'polygon', 'paper', 'exclude', 'place', 'source'}
 
 
@@ -310,6 +319,41 @@ def build_document(upload_id, manifest, size=None):
     return service.layers_poster(image, scale_manifest(manifest, size, actual))
 
 
+def _localize(path):
+    return path
+
+
+def make_poster(upload_id, manifest, size, attachments):
+    """One pipeline: take the picture apart into layers once, then the finished PNG is those layers composed (the editor opens the same layers)."""
+    from PIL import Image
+    from .render import render_document
+    image = upload_dir()/(upload_id+'.png')
+    _localize(image)
+    if not image.is_file():
+        raise ValueError('Unknown or expired uploadId')
+    with Image.open(image) as picture:
+        actual = list(picture.size)
+    manifest = scale_manifest(manifest, size, actual)
+    for photo in manifest.get('photos') or []:
+        if photo.get('image') and not (isinstance(photo['image'], dict) and photo['image'].get('crop')):
+            photo['image'] = pick_image(photo['image'], attachments)
+    background = manifest.get('background')
+    if background:
+        spec = background if isinstance(background, dict) else {'path': background}
+        manifest['background'] = dict(spec, path=pick_image(spec.get('path'), attachments))
+    document = service.layers_poster(image, manifest)
+    out_id = secrets.token_hex(12)
+    target = service.DATA/'exports'/(out_id+'.png')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if any(manifest.get(k) for k in ('background', 'decor', 'outline')):
+        service.recompose_poster(image, manifest, str(target))     # these change pixels beyond the layers: the older compositor writes them
+    else:
+        png, warnings = render_document(document)
+        target.write_bytes(png)
+        document.setdefault('warnings', []).extend(warnings)
+    return document, out_id, target
+
+
 def storage_hook(path):
     """Overridden by the hosted layer to mirror files to object storage."""
 
@@ -330,63 +374,18 @@ def pick_image(ref, attachments):
     raise ValueError(f'Unknown picture {ref[:40]!r}: use "attachment:N", an uploadId or an https URL')
 
 
-def build_png(upload_id, manifest, size, attachments):
-    """The finished poster: same manifest idea as the editor, pixels written by recompose."""
-    from PIL import Image
-    image = upload_dir()/(upload_id+'.png')
-    if not image.is_file():
-        raise ValueError('Unknown or expired uploadId')
-    with Image.open(image) as picture:
-        actual = list(picture.size)
-    manifest = scale_manifest(manifest, size, actual)
-    manifest['photos'] = [p for p in manifest.get('photos') or [] if p.get('image')]      # an area listed with no new picture is inventory: it stays as it is
-    for photo in manifest['photos']:
-        if not (isinstance(photo['image'], dict) and photo['image'].get('crop')):     # {"crop": polygon} = reuse an area of the poster itself
-            photo['image'] = pick_image(photo['image'], attachments)
-    background = manifest.get('background')
-    if background:
-        spec = background if isinstance(background, dict) else {'path': background}
-        spec = dict(spec, path=pick_image(spec.get('path'), attachments))
-        manifest['background'] = spec
-    out_id = secrets.token_hex(12)
-    target = service.DATA/'exports'/(out_id+'.png')
-    service.recompose_poster(image, manifest, str(target))
-    return out_id, target
-
-
 def call_tool(name, args, base):
     if name == 'create_upload':
         ticket = make_ticket()
         return {'uploadUrl': f'{base}/upload/{ticket}', 'method': 'POST', 'expiresInSeconds': 900,
                 'browserPage': 'Open uploadUrl in a browser to pick the file by hand.'}
-    if name == 'recompose_poster':
-        manifest = clean_manifest(args.get('manifest'), recompose=True)
-        upload_id = args.get('uploadId')
-        file_ref = args.get('image')
-        if upload_id is None and isinstance(file_ref, dict) and isinstance(file_ref.get('download_url'), str):
-            upload_id = fetch_image(file_ref['download_url'], allow_redirects=True)
-        if upload_id is None and args.get('imageUrl'):
-            upload_id = fetch_image(args['imageUrl'])
-        if not isinstance(upload_id, str) or not upload_id.isalnum() or len(upload_id) != 24:
-            raise ValueError('Give the poster as image (attached file), imageUrl or uploadId')
-        attachments = []
-        for ref in args.get('photos') or []:
-            if isinstance(ref, dict) and isinstance(ref.get('download_url'), str):
-                attachments.append(fetch_image(ref['download_url'], allow_redirects=True))
-        try:
-            out_id, target = build_png(upload_id, manifest, args.get('imageSize'), attachments)
-        except ValueError:
-            raise
-        except Exception as error:
-            raise ValueError(f'The picture could not be made ({type(error).__name__}: {error}). Do NOT switch to image generation and do not '
-                             'drop subjects or text to get past this: say what failed, or retry once changing only the failing element (e.g. mode "rect").')
-        storage_hook(target)
-        return {'imageUrl': f"{base}/out/{out_id}.png?k={doc_key(out_id)}", 'next': 'Show imageUrl to the person as an image, '
-                'and offer to change any word, picture or the background. Do not regenerate the picture.'}
-    if name == 'open_poster_editor':
+    if name in ('open_poster_editor', 'recompose_poster'):      # older names of the same tool
+        name = 'edit_poster'
+    if name == 'edit_poster':
         if args.get('path'):
             raise ValueError('The hosted service does not read server paths; use uploadId or imageUrl')
-        manifest = clean_manifest(args.get('manifest'))
+        manifest = clean_manifest(args.get('manifest'), recompose=True)
+        check_images(manifest)
         size = args.get('imageSize')
         upload_id = args.get('uploadId')
         file_ref = args.get('image')
@@ -397,7 +396,7 @@ def call_tool(name, args, base):
         if upload_id is None:                      # no picture yet: the person picks it in the editor
             pending_id = secrets.token_hex(12)
             service.DATA.mkdir(parents=True, exist_ok=True)
-            pending_path(pending_id).write_text(json.dumps({'manifest': manifest, 'imageSize': size}))
+            pending_path(pending_id).write_text(json.dumps({'manifest': strip_images(manifest), 'imageSize': size}))
             key = doc_key(pending_id)
             return {'editorUrl': f"{base}/e/{pending_id}?k={key}", 'state': 'waiting for the poster file',
                     'directUploadUrl': f"{base}/api/pending?id={pending_id}&token={key}",
@@ -406,20 +405,25 @@ def call_tool(name, args, base):
                             'Otherwise they open editorUrl and pick the same poster file once.'}
         if not isinstance(upload_id, str) or not upload_id.isalnum() or len(upload_id) != 24:
             raise ValueError('uploadId is not valid')
+        attachments = []
+        for ref in args.get('photos') or []:
+            if isinstance(ref, dict) and isinstance(ref.get('download_url'), str):
+                attachments.append(fetch_image(ref['download_url'], allow_redirects=True))
         try:
-            document = build_document(upload_id, manifest, size)
+            document, out_id, target = make_poster(upload_id, manifest, size, attachments)
         except ValueError:
             raise
         except Exception as error:      # never a bare "Internal error": say what failed, and do not let the host simplify its way past it
-            raise ValueError(f'The layers could not be built ({type(error).__name__}: {error}). Do NOT remove cutouts, text or polygons '
+            raise ValueError(f'The poster could not be made ({type(error).__name__}: {error}). Do NOT remove cutouts, text or polygons '
                              'to get past this: a simplified manifest is a failed result. Tell the person what failed, or retry once with only the '
                              'failing element changed (e.g. mode "rect" for a cutout).')
         link = f"{base}/e/{document['id']}?k={doc_key(document['id'])}"
+        storage_hook(target)
         cutouts = sum(1 for f in document['imageFrames'] if f.get('kind') == 'cutout')
-        result = {'editorUrl': link, 'documentId': document['id'], 'textLayers': len(document['layers']),
+        result = {'imageUrl': f"{base}/out/{out_id}.png?k={doc_key(out_id)}", 'editorUrl': link, 'documentId': document['id'], 'textLayers': len(document['layers']),
                   'photoFrames': len(document['imageFrames']), 'cutoutLayers': cutouts,
                   'warnings': document.get('warnings') or [], 'unlistedPictures': document.get('unlisted') or [],
-                  'next': 'Give editorUrl to the person. Click text to retype it; drop or paste pictures onto photo areas.'}
+                  'next': 'Show imageUrl to the person as an image (that is the finished picture) and offer editorUrl for fine tuning: click text to retype it, drop pictures onto photo areas. Do not regenerate, crop or composite anything yourself.'}
         if not document['layers']:
             result['note'] = ('No text layers were made. If the poster has lettering you did not list, anything unlisted stays in the background '
                               'and disappears when the person replaces it; add it and call again. If the poster has no lettering, ignore this.')
@@ -579,7 +583,7 @@ def make_handler(base_url):
                 elif method == 'ping':
                     result = {}
                 elif method == 'tools/list':
-                    result = {'tools': [dict(t, _meta={'ui': {'resourceUri': EDITOR_URI}, 'openai/fileParams': ['image']}) if t['name'] == 'open_poster_editor' else dict(t, _meta={'openai/fileParams': ['image', 'photos']}) if t['name'] == 'recompose_poster' else t for t in TOOLS]}
+                    result = {'tools': [dict(t, _meta={'ui': {'resourceUri': EDITOR_URI}, 'openai/fileParams': ['image', 'photos']}) if t['name'] == 'edit_poster' else t for t in TOOLS]}
                 elif method == 'resources/list':
                     result = {'resources': [{'uri': EDITOR_URI, 'name': 'HooImgEdit poster editor', 'mimeType': APP_MIME}]}
                 elif method == 'resources/read':

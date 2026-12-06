@@ -17,6 +17,8 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from .render import draw_text   # one text drawing routine for the PNG route and the layer document
+
 MODEL_URL = 'https://github.com/danielgatis/rembg/releases/download/v0.0.0/silueta.onnx'
 MODEL_SHA256 = '75da6c8d2f8096ec743d071951be73b4a8bc7b3e51d9a6625d63644f90ffeedb'  # 44 MB
 MODEL_SIZE = 44173029
@@ -419,44 +421,6 @@ def erase(img_bgr, mask):
     return cv2.inpaint(img_bgr, grown, 5, cv2.INPAINT_TELEA)
 
 
-def draw_text(canvas, box, text, style, font_file, index=0, align='center', rotate=0.0):
-    """Fit `text` (lines split on \\n) inside `box` with the measured fill and stroke; optional left align and rotation."""
-    x0, y0, x1, y1 = box
-    lines = [line for line in text.split('\n') if line.strip()]
-    if not lines:
-        return
-    box_w, box_h = x1-x0, y1-y0
-    line_h = box_h/len(lines)
-    stroke_ratio = style['strokeWidth']/max(1.0, style.get('lineHeight') or line_h)
-    stroke_fill = tuple(style['stroke'])
-
-    def measure(size):
-        font = ImageFont.truetype(font_file, size, index=index)
-        sw = int(round(size*min(stroke_ratio, 0.25)))
-        boxes = [font.getbbox(line, stroke_width=sw) for line in lines]
-        return font, sw, boxes, max(b[2]-b[0] for b in boxes)
-    size = int(line_h*0.95)
-    while size > 8:
-        font, sw, boxes, widest = measure(size)
-        if widest <= box_w:
-            break
-        size -= 2
-    font, sw, boxes, widest = measure(size)
-    pad = sw+4
-    layer = Image.new('RGBA', (box_w+2*pad, box_h+2*pad), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(layer)
-    for i, line in enumerate(lines):
-        bbox = boxes[i]
-        cy = pad+line_h*(i+0.5)
-        px = pad-bbox[0] if align == 'left' else pad+box_w/2-(bbox[0]+bbox[2])/2
-        kwargs = {'stroke_width': sw, 'stroke_fill': stroke_fill} if sw > 0 else {}
-        draw.text((px, cy-(bbox[1]+bbox[3])/2), line, font=font, fill=tuple(style['fill']), **kwargs)
-    if rotate:
-        layer = layer.rotate(rotate, expand=True, resample=Image.BICUBIC)
-    cx, cy = x0+box_w/2, y0+box_h/2
-    canvas.alpha_composite(layer, (int(round(cx-layer.width/2)), int(round(cy-layer.height/2))))
-
-
 def cover(image_bgr, width, height, focus=(0.5, 0.5), zoom=1.0):
     """Fill width x height; focus (0..1, 0..1) picks which part of the photo stays in frame, zoom>1 moves closer."""
     h, w = image_bgr.shape[:2]
@@ -585,6 +549,25 @@ def photo_mask(img_bgr, polygon, paper_bgr, band=14, tolerance=30):
     if count > 1:
         final = np.where(labels == 1+int(np.argmax(stats[1:, 4])), 255, 0).astype('uint8')
     return final
+
+
+def ellipse_mask(polygon, shape):
+    """A round (or oval) window inscribed in the four-sided area the caller gave; a tilted area gives a tilted oval."""
+    h, w = shape
+    pts = np.array(polygon, 'float32')
+    if len(pts) == 4:
+        quad = order_quad(pts)
+        across, down = (quad[1]-quad[0]+quad[2]-quad[3])/2, (quad[3]-quad[0]+quad[2]-quad[1])/2
+        center = quad.mean(axis=0)
+        axes = (float(np.linalg.norm(across))/2, float(np.linalg.norm(down))/2)
+        angle = float(np.degrees(np.arctan2(across[1], across[0])))
+    else:
+        (cx, cy), (rw, rh), angle = cv2.minAreaRect(pts)
+        center, axes = (cx, cy), (rw/2, rh/2)
+    mask = np.zeros((h, w), np.uint8)
+    cv2.ellipse(mask, (int(round(center[0])), int(round(center[1]))), (max(1, int(round(axes[0]))), max(1, int(round(axes[1])))),
+                angle, 0, 360, 255, -1)
+    return mask
 
 
 def order_quad(points):
@@ -863,11 +846,11 @@ def _clip_path(local_mask):
     if not contours:
         return None
     contour = max(contours, key=cv2.contourArea)
-    epsilon = max(1.0, 0.004*cv2.arcLength(contour, True))
+    epsilon = max(0.5, 0.0012*cv2.arcLength(contour, True))
     approx = cv2.approxPolyDP(contour, epsilon, True).reshape(-1, 2)
     if len(approx) < 3:
         return None
-    return 'polygon(' + ','.join('%.2f%% %.2f%%' % (x/w*100, y/h*100) for x, y in approx[:200]) + ')'
+    return 'polygon(' + ','.join('%.2f%% %.2f%%' % (x/w*100, y/h*100) for x, y in approx[:600]) + ')'
 
 
 def _data_url(bgr_or_rgba):
@@ -930,10 +913,21 @@ def build_layers(source_path, manifest, data_dir, find_font):
     for index, item in enumerate(manifest.get('texts') or []):
         item = {**(manifest.get('textDefaults') or {}), **item}
         box = clamp_box(item['box'], w, h)
-        style = measure_text_style(img, clamp_box(item['styleBox'], w, h) if item.get('styleBox') else box)
+        style_box = clamp_box(item['styleBox'], w, h) if item.get('styleBox') else box
+        style = measure_text_style(img, style_box)
+        if style_box != box:
+            style['mask'] = measure_text_style(img, box)['mask']         # erase what is inside the text box, style from the style box
         fill = list(parse_color(item['fill'])) if item.get('fill') else style['fill']
+        stroke, stroke_width = style['stroke'], style['strokeWidth']
+        if item.get('stroke') in (0, 'none', False):
+            stroke_width = 0
+        elif item.get('stroke'):
+            stroke = list(parse_color(item['stroke']))
+        if item.get('strokeWidth') is not None:
+            stroke_width = float(item['strokeWidth'])
         spec = item.get('font') or manifest.get('font') or {}
-        family, weight = spec.get('family', 'Noto Sans CJK SC'), int(spec.get('weight', 700))
+        family, weight = spec.get('family', 'Noto Sans CJK SC'), int(spec.get('weight', 900))
+        place = clamp_box(item['place'], w, h) if item.get('place') else box
         font_file = find_font(family, weight, True)
         x0, y0, x1, y1 = box
         if not item.get('text'):
@@ -955,11 +949,14 @@ def build_layers(source_path, manifest, data_dir, find_font):
             'weight': weight, 'color': _hex(fill[::-1]) if item.get('fill') is None and False else _hex(fill),
             'align': item.get('align', 'center'), 'lineHeight': 1.2, 'letterSpacing': 0, 'rotation': -float(item.get('rotate', 0)),
             'changed': False, 'editable': True, 'patch': _data_url(clean[py0:py1, px0:px1]), 'patchStatus': 'unverified',
-            'origin': 'host-model-manifest', 'patchMethod': 'measured-backdrop-inpaint'})
+            'origin': 'host-model-manifest', 'patchMethod': 'measured-backdrop-inpaint',
+            'engine': 'fit', 'fitBox': list(place), 'fillRgb': [int(v) for v in fill], 'strokeRgb': [int(v) for v in stroke],
+            'strokeWidth': float(stroke_width), 'drawRotate': float(item.get('rotate', 0))})
         layers[-1]['originalColor'] = layers[-1]['color']
     for index, item in enumerate(manifest.get('photos') or []):
         polygon = [[int(min(w-1, max(0, p[0]))), int(min(h-1, max(0, p[1])))] for p in item['polygon']]
-        mask = cv2.bitwise_and(photo_mask(img, polygon, paper, band=int(item.get('band', 14))), cv2.bitwise_not(keep))
+        window = ellipse_mask(polygon, (h, w)) if item.get('shape') == 'ellipse' else photo_mask(img, polygon, paper, band=int(item.get('band', 14)))
+        mask = cv2.bitwise_and(window, cv2.bitwise_not(keep))
         ys, xs = np.where(mask > 0)
         if len(xs) == 0:
             raise ManifestError('Photo polygon covers nothing; check its points')
@@ -971,8 +968,19 @@ def build_layers(source_path, manifest, data_dir, find_font):
                  'clip': _clip_path(mask[y0:y1, x0:x1]), 'mask': 'polygon', 'origin': 'host-model-manifest', 'rotation': 0}
         if item.get('image'):          # optional: arrive with the new picture already in (a file, or {crop: area of the poster})
             new = load_photo(item['image'], img)
-            fitted = fit_photo(new, polygon, (h, w), (x0, y0, x1, y1), item)
-            frame.update(source=_data_url(fitted[y0:y1, x0:x1]), changed=True)
+            tilt = 99.0
+            if len(polygon) == 4:
+                quad = order_quad(polygon)
+                tilt = abs(float(np.degrees(np.arctan2(quad[1][1]-quad[0][1], quad[1][0]-quad[0][0]))))
+            if (len(polygon) != 4 or tilt < 2.0) and item.get('tilt', True) is not False or len(polygon) != 4:
+                # an upright window keeps the WHOLE new picture: nothing is cropped away, it can be moved and zoomed inside the window
+                longest = max(new.shape[:2])
+                keep_new = cv2.resize(new, None, fx=1600/longest, fy=1600/longest, interpolation=cv2.INTER_AREA) if longest > 1600 else new
+                frame.update(source=_data_url(keep_new), changed=True, focus=[float(v) for v in item.get('focus', (0.5, 0.5))],
+                             zoom=float(item.get('zoom', 1.0)))
+            else:
+                fitted = fit_photo(new, polygon, (h, w), (x0, y0, x1, y1), item)
+                frame.update(source=_data_url(fitted[y0:y1, x0:x1]), changed=True)
         frames.append(frame)
     for index, (item, mask) in enumerate(zip(cutouts, cut_masks)):
         ys, xs = np.where(mask > 0)

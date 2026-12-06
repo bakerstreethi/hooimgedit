@@ -1,3 +1,5 @@
+import base64
+import io
 import json
 import tempfile
 import unittest
@@ -5,6 +7,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from PIL import Image
 
 from hooimgedit import recompose, service
 
@@ -237,3 +240,43 @@ class PictureAreasTest(unittest.TestCase):
             self.assertTrue(doc['imageFrames'][0]['clip'].startswith('polygon('))
             self.assertEqual(doc['unlisted'], [])
             self.assertGreaterEqual(len(doc['originalPalette']), 2)
+
+
+class WindowTest(unittest.TestCase):
+    """A round window keeps the whole new picture; the shape is only a mask, and the picture can be moved and zoomed inside it."""
+
+    def setUp(self):
+        import tempfile
+        self.dir = Path(tempfile.mkdtemp())
+        poster = np.full((400, 400, 3), (60, 40, 80), np.uint8)
+        cv2.circle(poster, (260, 220), 80, (200, 190, 170), -1)
+        cv2.imwrite(str(self.dir/'p.png'), poster)
+        new = np.zeros((300, 200, 3), np.uint8)
+        new[:150] = (0, 200, 255)
+        new[150:] = (255, 0, 0)
+        cv2.imwrite(str(self.dir/'n.png'), new)
+        self.manifest = {'elements': [{'label': 'avatar', 'action': 'image', 'shape': 'ellipse', 'image': str(self.dir/'n.png'),
+                                       'polygon': [[180, 140], [340, 140], [340, 300], [180, 300]]}]}
+
+    def build(self):
+        from hooimgedit import recompose, render
+        document = recompose.build_layers(self.dir/'p.png', self.manifest, self.dir, render.find_font)
+        return document, render.render_document(document)[0]
+
+    def test_ellipse_window_keeps_whole_picture_and_clips_corners(self):
+        document, png = self.build()
+        frame = document['imageFrames'][0]
+        self.assertTrue(frame['changed'])
+        self.assertEqual(frame['zoom'], 1.0)
+        self.assertGreaterEqual(Image.open(io.BytesIO(base64.b64decode(frame['source'].split(',', 1)[1]))).size[1], 300)   # not cropped to the window
+        out = np.array(Image.open(io.BytesIO(png)).convert('RGB'))
+        self.assertEqual(tuple(int(v) for v in out[150, 190]), (80, 40, 60))      # a corner of the box is outside the circle: poster untouched
+        self.assertGreater(int(out[170, 260][0]), 200)                             # inside the circle, upper half: the new picture's yellow
+        self.assertGreater(int(out[270, 260][2]), 200)                             # lower half: its blue
+
+    def test_zoom_and_focus_change_what_the_window_shows(self):
+        self.manifest['elements'][0].update(zoom=2.0, focus=[0.5, 0.0])
+        _, png = self.build()
+        out = np.array(Image.open(io.BytesIO(png)).convert('RGB'))
+        self.assertGreater(int(out[270, 260][0]), 200)      # zoomed in on the top (yellow) half: even the low part of the window is yellow
+        self.assertLess(int(out[270, 260][2]), 60)

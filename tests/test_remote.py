@@ -39,7 +39,7 @@ def poster_bytes():
 
 
 MANIFEST = {'paper': [10, 380], 'texts': [{'box': [30, 290, 200, 345], 'text': 'OLD', 'align': 'left'}],
-            'photos': [{'polygon': [[20, 40], [280, 40], [280, 200], [20, 200]], 'image': '/etc/passwd'}]}
+            'photos': [{'polygon': [[20, 40], [280, 40], [280, 200], [20, 200]]}]}
 
 
 class RemoteTest(unittest.TestCase):
@@ -68,7 +68,7 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(rpc(self.base, 'tools/list')[0], 401)
         self.assertEqual(rpc(self.base, 'tools/list', key='wrong')[0], 401)
         status, body = rpc(self.base, 'tools/list', key='k1')
-        self.assertEqual([t['name'] for t in body['result']['tools']], ['create_upload', 'open_poster_editor', 'recompose_poster'])
+        self.assertEqual([t['name'] for t in body['result']['tools']], ['create_upload', 'edit_poster'])
 
     def test_upload_then_editor_link(self):
         _, body = self.tool('create_upload', {})
@@ -76,7 +76,7 @@ class RemoteTest(unittest.TestCase):
         status, raw = post(url, poster_bytes())
         self.assertEqual(status, 200)
         upload_id = json.loads(raw)['uploadId']
-        _, body = self.tool('open_poster_editor', {'uploadId': upload_id, 'manifest': MANIFEST})
+        _, body = self.tool('edit_poster', {'uploadId': upload_id, 'manifest': MANIFEST})
         result = json.loads(body['result']['content'][0]['text'])
         self.assertEqual((result['textLayers'], result['photoFrames']), (1, 1))
         doc_id = result['documentId']
@@ -93,17 +93,17 @@ class RemoteTest(unittest.TestCase):
 
     def test_rejects_paths_bad_tickets_and_private_urls(self):
         self.assertEqual(post(self.base+'/upload/1.bad', poster_bytes())[0], 403)
-        _, body = self.tool('open_poster_editor', {'path': '/etc/hostname', 'manifest': MANIFEST})
+        _, body = self.tool('edit_poster', {'path': '/etc/hostname', 'manifest': MANIFEST})
         self.assertIn('does not read server paths', body['error']['message'])
-        _, body = self.tool('open_poster_editor', {'imageUrl': 'http://127.0.0.1:9/x.png', 'manifest': MANIFEST})
+        _, body = self.tool('edit_poster', {'imageUrl': 'http://127.0.0.1:9/x.png', 'manifest': MANIFEST})
         self.assertIn('public host', body['error']['message'])
-        _, body = self.tool('open_poster_editor', {'uploadId': 'a'*24, 'manifest': MANIFEST})
+        _, body = self.tool('edit_poster', {'uploadId': 'a'*24, 'manifest': MANIFEST})
         self.assertIn('expired', body['error']['message'])
 
     def test_editor_link_without_upload_then_person_picks_the_file(self):
         half = {'paper': [5, 190], 'texts': [{'box': [15, 145, 100, 172], 'text': 'OLD', 'align': 'left'}],
                 'photos': [{'polygon': [[10, 20], [140, 20], [140, 100], [10, 100]]}]}
-        _, body = self.tool('open_poster_editor', {'manifest': half, 'imageSize': [150, 200]})
+        _, body = self.tool('edit_poster', {'manifest': half, 'imageSize': [150, 200]})
         link = json.loads(body['result']['content'][0]['text'])['editorUrl']
         self.assertTrue(link.startswith(self.base+'/e/'))
         pid = link.split('/e/')[1].split('?')[0]
@@ -124,7 +124,7 @@ class RemoteTest(unittest.TestCase):
 
     def test_in_chat_view_is_offered(self):
         _, body = rpc(self.base, 'tools/list', key='k1')
-        tool = [t for t in body['result']['tools'] if t['name'] == 'open_poster_editor'][0]
+        tool = [t for t in body['result']['tools'] if t['name'] == 'edit_poster'][0]
         self.assertEqual(tool['_meta']['ui']['resourceUri'], 'ui://hooimgedit/editor')
         _, body = rpc(self.base, 'resources/read', {'uri': 'ui://hooimgedit/editor'}, key='k1')
         content = body['result']['contents'][0]
@@ -133,7 +133,7 @@ class RemoteTest(unittest.TestCase):
         self.assertIn('ui/initialize', content['text'])
 
     def test_direct_upload_then_link_opens_finished_layers(self):
-        _, body = self.tool('open_poster_editor', {'manifest': MANIFEST})
+        _, body = self.tool('edit_poster', {'manifest': MANIFEST})
         out = json.loads(body['result']['content'][0]['text'])
         self.assertIn('/api/pending?id=', out['directUploadUrl'])
         status, raw = post(out['directUploadUrl'], poster_bytes())
@@ -156,29 +156,34 @@ class RemoteTest(unittest.TestCase):
         web = ThreadingHTTPServer(('127.0.0.1', 0), lambda *a, **k: handler(*a, directory=folder, **k))
         threading.Thread(target=web.serve_forever, daemon=True).start()
         ref = {'download_url': f'http://127.0.0.1:{web.server_port}/p.png', 'file_id': 'file_1'}
-        _, body = self.tool('open_poster_editor', {'manifest': MANIFEST, 'image': ref})
+        _, body = self.tool('edit_poster', {'manifest': MANIFEST, 'image': ref})
         self.assertIn('textLayers', body['result']['content'][0]['text'])
-        _, body = self.tool('open_poster_editor', {'manifest': MANIFEST, 'image': 'chat_upload'})   # mobile app sends a bare string
+        _, body = self.tool('edit_poster', {'manifest': MANIFEST, 'image': 'chat_upload'})   # mobile app sends a bare string
         self.assertIn('editorUrl', body['result']['content'][0]['text'])
         self.assertIn('waiting', body['result']['content'][0]['text'])
         web.shutdown()
 
     def test_key_in_url_and_instructions(self):
         status, body = rpc(self.base, 'initialize', key='k1')
-        self.assertIn('open_poster_editor', body['result']['instructions'])
+        self.assertIn('edit_poster', body['result']['instructions'])
         self.assertEqual(rpc(self.base, 'ping')[0], 401)
         request = urllib.request.Request(self.base+'/mcp/k1', data=json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'ping'}).encode(), method='POST')
         with urllib.request.urlopen(request) as response:
             self.assertEqual(response.status, 200)
         self.assertEqual(post(self.base+'/mcp/wrong', b'{}')[0], 401)
         _, body = rpc(self.base, 'tools/list', key='k1')
-        tool = [x for x in body['result']['tools'] if x['name'] == 'open_poster_editor'][0]
-        self.assertEqual(tool['_meta']['openai/fileParams'], ['image'])
+        tool = [x for x in body['result']['tools'] if x['name'] == 'edit_poster'][0]
+        self.assertEqual(tool['_meta']['openai/fileParams'], ['image', 'photos'])
+
+    def test_server_paths_are_refused(self):
+        bad = {'texts': [], 'photos': [{'polygon': [[20, 40], [280, 40], [280, 200], [20, 200]], 'image': '/etc/passwd'}]}
+        _, body = self.tool('edit_poster', {'manifest': bad})
+        self.assertIn('error', body)
 
     def test_bad_shapes_are_reported_to_the_assistant(self):
         for bad, text in [({'paper': [1, 2, 3], 'texts': []}, 'paper'), ({'texts': [{'box': [1, 2, 3]}]}, 'texts[0].box'),
                           ({'photos': [{'polygon': [[1, 2]]}]}, 'polygon')]:
-            _, body = self.tool('open_poster_editor', {'manifest': bad})
+            _, body = self.tool('edit_poster', {'manifest': bad})
             self.assertIn(text, body['error']['message'])
         self.assertEqual(remote.check_shapes({'paper': [0, 0, 10, 20]})['paper'], [5, 10])
 
@@ -195,8 +200,8 @@ class RemoteTest(unittest.TestCase):
         status, raw = post(url, b'not an image')
         self.assertEqual(status, 400)
         upload_id = remote.store_image(poster_bytes())
-        _, body = self.tool('open_poster_editor', {'uploadId': upload_id, 'manifest': {'background': '/etc/passwd'}})
-        self.assertIn('Unsupported manifest keys', body['error']['message'])
+        _, body = self.tool('edit_poster', {'uploadId': upload_id, 'manifest': {'background': '/etc/passwd'}})
+        self.assertIn('server paths are never read', body['error']['message'])
 
     def test_image_url(self):
         os.environ['HOOIMGEDIT_ALLOW_PRIVATE_URLS'] = '1'
@@ -207,7 +212,7 @@ class RemoteTest(unittest.TestCase):
         host = ThreadingHTTPServer(('127.0.0.1', 0), handler)
         threading.Thread(target=host.serve_forever, daemon=True).start()
         try:
-            _, body = self.tool('open_poster_editor', {'imageUrl': f'http://127.0.0.1:{host.server_port}/p.png', 'manifest': MANIFEST})
+            _, body = self.tool('edit_poster', {'imageUrl': f'http://127.0.0.1:{host.server_port}/p.png', 'manifest': MANIFEST})
             self.assertEqual(json.loads(body['result']['content'][0]['text'])['textLayers'], 1)
         finally:
             host.shutdown()
@@ -374,7 +379,7 @@ class NoTextNoteTest(RemoteTest):
     def test_no_text_is_a_note_not_a_refusal(self):
         upload_id = remote.store_image(poster_bytes())
         photos_only = {'photos': [{'polygon': [[20, 40], [280, 40], [280, 200], [20, 200]]}]}
-        _, body = self.tool('open_poster_editor', {'uploadId': upload_id, 'manifest': photos_only})
+        _, body = self.tool('edit_poster', {'uploadId': upload_id, 'manifest': photos_only})
         result = json.loads(body['result']['content'][0]['text'])
         self.assertEqual(result['textLayers'], 0)
         self.assertIn('note', result)
@@ -389,7 +394,8 @@ class RecomposeToolTest(RemoteTest):
         photo_id = remote.store_image(poster_bytes())
         manifest = {'elements': [{'label': 'title', 'action': 'text', 'box': [20, 20, 200, 60], 'text': 'NEW', 'changed': True}],
                     'photos': [{'polygon': [[20, 80], [280, 80], [280, 200], [20, 200]], 'image': 'attachment:1'}]}
-        out_id, target = remote.build_png(upload_id, remote.clean_manifest(manifest, recompose=True), [300, 300], [photo_id])
+        document, out_id, target = remote.make_poster(upload_id, remote.clean_manifest(manifest, recompose=True), [300, 300], [photo_id])
+        self.assertTrue(document['layers'] and document['imageFrames'])      # the same layers the editor opens
         self.assertTrue(target.is_file())
         with Image.open(target) as picture:
             self.assertEqual(picture.format, 'PNG')
@@ -398,10 +404,11 @@ class RecomposeToolTest(RemoteTest):
         upload_id = remote.store_image(poster_bytes())
         manifest = {'photos': [{'polygon': [[20, 80], [280, 80], [280, 200], [20, 200]], 'image': 'attachment:3'}]}
         with self.assertRaises(ValueError):
-            remote.build_png(upload_id, remote.clean_manifest(manifest, recompose=True), None, [])
+            remote.make_poster(upload_id, remote.clean_manifest(manifest, recompose=True), None, [])
 
 
 class ToolListTest(unittest.TestCase):
     def test_recompose_poster_is_listed(self):
         names = [t['name'] for t in remote.TOOLS]
-        self.assertEqual(names, ['create_upload', 'open_poster_editor', 'recompose_poster'])
+        self.assertEqual(names, ['create_upload', 'edit_poster'])
+
