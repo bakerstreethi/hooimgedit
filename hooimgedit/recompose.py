@@ -550,6 +550,24 @@ def load_photo(ref, origin_bgr):
     return new
 
 
+def fit_photo(new, polygon, shape, bbox, item):
+    """The new picture laid onto the area at full canvas size. A four-sided area keeps its tilt (the picture is fitted
+    upright, then laid onto the quad); any other shape gets the picture fitted to its bounding box."""
+    h, w = shape
+    x0, y0, x1, y1 = bbox
+    focus, zoom = item.get('focus', (0.5, 0.5)), item.get('zoom', 1.0)
+    if len(polygon) == 4 and item.get('tilt', True):
+        quad = order_quad(polygon)
+        qw = int(round((np.linalg.norm(quad[1]-quad[0])+np.linalg.norm(quad[2]-quad[3]))/2))
+        qh = int(round((np.linalg.norm(quad[3]-quad[0])+np.linalg.norm(quad[2]-quad[1]))/2))
+        upright = cover(new, max(qw, 8), max(qh, 8), focus, zoom)
+        matrix = cv2.getPerspectiveTransform(np.array([[0, 0], [qw, 0], [qw, qh], [0, qh]], 'float32'), quad)
+        return cv2.warpPerspective(upright, matrix, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    fitted = np.zeros((h, w, 3), np.uint8)
+    fitted[y0:y1, x0:x1] = cover(new, x1-x0, y1-y0, focus, zoom)
+    return fitted
+
+
 def replace_photo(base_bgr, item, paper_bgr, origin_bgr=None):
     h, w = base_bgr.shape[:2]
     polygon = [[int(min(w-1, max(0, p[0]))), int(min(h-1, max(0, p[1])))] for p in item['polygon']]
@@ -561,17 +579,7 @@ def replace_photo(base_bgr, item, paper_bgr, origin_bgr=None):
     if len(xs) == 0:
         raise ManifestError('Photo polygon covers nothing; check its points')
     x0, y0, x1, y1 = xs.min(), ys.min(), xs.max()+1, ys.max()+1
-    if len(polygon) == 4 and item.get('tilt', True):
-        # a four-sided area keeps its tilt: the new picture is fitted upright, then laid onto the quad
-        quad = order_quad(polygon)
-        qw = int(round((np.linalg.norm(quad[1]-quad[0])+np.linalg.norm(quad[2]-quad[3]))/2))
-        qh = int(round((np.linalg.norm(quad[3]-quad[0])+np.linalg.norm(quad[2]-quad[1]))/2))
-        upright = cover(new, max(qw, 8), max(qh, 8), item.get('focus', (0.5, 0.5)), item.get('zoom', 1.0))
-        matrix = cv2.getPerspectiveTransform(np.array([[0, 0], [qw, 0], [qw, qh], [0, qh]], 'float32'), quad)
-        fitted = cv2.warpPerspective(upright, matrix, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
-    else:
-        fitted = np.zeros_like(base_bgr)
-        fitted[y0:y1, x0:x1] = cover(new, x1-x0, y1-y0, item.get('focus', (0.5, 0.5)), item.get('zoom', 1.0))
+    fitted = fit_photo(new, polygon, (h, w), (x0, y0, x1, y1), item)
     alpha = cv2.GaussianBlur(mask.astype('float32')/255, (0, 0), 0.8)[..., None]
     return (base_bgr*(1-alpha)+fitted*alpha).astype('uint8'), float((mask > 0).mean())
 
@@ -818,11 +826,10 @@ def build_layers(source_path, manifest, data_dir, find_font):
         frame = {'id': f'image-{index}', 'x': x0, 'y': y0, 'w': x1-x0, 'h': y1-y0, 'px': x0, 'py': y0, 'pw': x1-x0, 'ph': y1-y0,
                  'source': _data_url(img[y0:y1, x0:x1]), 'alphaMask': _data_url(rgba), 'changed': False,
                  'mask': 'polygon', 'origin': 'host-model-manifest', 'rotation': 0}
-        if item.get('image'):          # optional: arrive with the new picture already in
-            new = cv2.imread(str(Path(item['image']).expanduser()))
-            if new is None:
-                raise ManifestError(f"Cannot read photo {item['image']}")
-            frame.update(source=_data_url(cover(new, x1-x0, y1-y0, item.get('focus', (0.5, 0.5)), item.get('zoom', 1.0))), changed=True)
+        if item.get('image'):          # optional: arrive with the new picture already in (a file, or {crop: area of the poster})
+            new = load_photo(item['image'], img)
+            fitted = fit_photo(new, polygon, (h, w), (x0, y0, x1, y1), item)
+            frame.update(source=_data_url(fitted[y0:y1, x0:x1]), changed=True)
         frames.append(frame)
     for index, (item, mask) in enumerate(zip(cutouts, cut_masks)):
         ys, xs = np.where(mask > 0)

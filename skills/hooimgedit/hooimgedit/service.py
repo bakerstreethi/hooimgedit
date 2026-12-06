@@ -126,7 +126,7 @@ def check_shapes(manifest):
     return manifest
 
 
-SCALE_KEYS = {'box', 'styleBox', 'polygon', 'paper', 'exclude'}
+SCALE_KEYS = {'box', 'styleBox', 'polygon', 'paper', 'exclude', 'place', 'source'}
 
 
 def _scale(value, fx, fy):
@@ -145,10 +145,12 @@ def scale_manifest(manifest, size, actual):
     if abs(fx-1) < .005 and abs(fy-1) < .005:
         return manifest
     out = json.loads(json.dumps(manifest))
-    for group in ('texts', 'photos', 'subjects', 'cutouts'):
+    for group in ('texts', 'photos', 'subjects', 'cutouts', 'decor'):
         for item in out.get(group) or []:
             for key in SCALE_KEYS & set(item):
                 item[key] = _scale(item[key], fx, fy)
+            if isinstance(item.get('image'), dict) and item['image'].get('crop'):
+                item['image']['crop'] = _scale(item['image']['crop'], fx, fy)
     if 'paper' in out:
         out['paper'] = _scale(out['paper'], fx, fy)
     return out

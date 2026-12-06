@@ -100,11 +100,17 @@ def ensure_model(data_dir, download=True):
     return None   # lean build: no download; put silueta.onnx in <data>/models to enable the cut-out prior
 
 
+_SESSIONS = {}
+GRABCUT_SIDE = 600      # longest side GrabCut works at
+
+
 def saliency(img_bgr, model_path):
     """Soft 0..1 map of salient things; coarse, used only as a prior for GrabCut."""
     import onnxruntime as ort
     h, w = img_bgr.shape[:2]
-    session = ort.InferenceSession(str(model_path), providers=['CPUExecutionProvider'])
+    session = _SESSIONS.get(str(model_path))
+    if session is None:
+        session = _SESSIONS[str(model_path)] = ort.InferenceSession(str(model_path), providers=['CPUExecutionProvider'])
     x = cv2.cvtColor(cv2.resize(img_bgr, (320, 320), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB).astype('float32')/255
     x = ((x-[0.485, 0.456, 0.406])/[0.229, 0.224, 0.225]).transpose(2, 0, 1)[None].astype('float32')
     out = session.run(None, {session.get_inputs()[0].name: x})[0][0, 0]
@@ -223,8 +229,24 @@ def extract_subjects(img_bgr, subjects, prior=None, iters=6, paper=None):
     if seeded:
         try:
             cv2.setRNGSeed(1)
-            cv2.grabCut(img_bgr, labels, None, np.zeros((1, 65)), np.zeros((1, 65)), iters, cv2.GC_INIT_WITH_MASK)
-            mask = np.where((labels == cv2.GC_FGD) | (labels == cv2.GC_PR_FGD), 255, 0).astype('uint8')
+            ys, xs = np.nonzero(labels != cv2.GC_BGD)     # run GrabCut only around the boxes: same result, a fraction of the time on a big poster
+            m = 48
+            y0, y1, x0, x1 = max(0, ys.min()-m), min(h, ys.max()+m+1), max(0, xs.min()-m), min(w, xs.max()+m+1)
+            crop = np.ascontiguousarray(labels[y0:y1, x0:x1])
+            patch = np.ascontiguousarray(img_bgr[y0:y1, x0:x1])
+            cw, ch = x1-x0, y1-y0
+            k = min(1.0, GRABCUT_SIDE/max(cw, ch))          # work at a capped size, then scale the mask back: GrabCut cost grows with pixels
+            if k < 1.0:
+                small = cv2.resize(patch, (max(1, int(cw*k)), max(1, int(ch*k))), interpolation=cv2.INTER_AREA)
+                lab = cv2.resize(crop, (small.shape[1], small.shape[0]), interpolation=cv2.INTER_NEAREST)
+            else:
+                small, lab = patch, crop
+            cv2.grabCut(small, lab, None, np.zeros((1, 65)), np.zeros((1, 65)), iters, cv2.GC_INIT_WITH_MASK)
+            fg = np.where((lab == cv2.GC_FGD) | (lab == cv2.GC_PR_FGD), 255, 0).astype('uint8')
+            if k < 1.0:
+                fg = (cv2.resize(fg, (cw, ch), interpolation=cv2.INTER_LINEAR) > 127).astype('uint8')*255
+            mask = np.zeros((h, w), np.uint8)
+            mask[y0:y1, x0:x1] = fg
         except cv2.error:
             seeded = False
             rects.extend(clamp_box(s['box'], w, h) for s in subjects if s.get('mode') not in ('color', 'paper', 'rect') and clamp_box(s['box'], w, h) not in rects)
@@ -482,21 +504,75 @@ def photo_mask(img_bgr, polygon, paper_bgr, band=14, tolerance=30):
     return final
 
 
-def replace_photo(base_bgr, item, paper_bgr):
+def order_quad(points):
+    """Four points -> top-left, top-right, bottom-right, bottom-left."""
+    pts = np.array(points, 'float32')
+    by_y = pts[np.argsort(pts[:, 1])]
+    top, bottom = by_y[:2][np.argsort(by_y[:2, 0])], by_y[2:][np.argsort(by_y[2:, 0])]
+    return np.array([top[0], top[1], bottom[1], bottom[0]], 'float32')
+
+
+def crop_quad(origin_bgr, polygon, inset=0.0):
+    """Lift a (possibly tilted) four-sided area out of the picture as an upright image. inset trims a fraction of each side."""
+    quad = order_quad(polygon)
+    width = int(round((np.linalg.norm(quad[1]-quad[0])+np.linalg.norm(quad[2]-quad[3]))/2))
+    height = int(round((np.linalg.norm(quad[3]-quad[0])+np.linalg.norm(quad[2]-quad[1]))/2))
+    if width < 8 or height < 8:
+        raise ManifestError('A crop area is too small')
+    flat = cv2.warpPerspective(origin_bgr, cv2.getPerspectiveTransform(quad, np.array([[0, 0], [width, 0], [width, height], [0, height]], 'float32')), (width, height), flags=cv2.INTER_CUBIC)
+    if inset:
+        mx, my = int(width*inset), int(height*inset)
+        flat = flat[my:height-my, mx:width-mx]
+    return flat
+
+
+def load_photo(ref, origin_bgr):
+    """A photo reference is a file path, or {"crop": polygon} = take that area of the poster itself (reorder or reuse its pictures)."""
+    if isinstance(ref, dict) and ref.get('crop'):
+        if origin_bgr is None:
+            raise ManifestError('image.crop needs the poster itself')
+        crop = ref['crop']
+        if len(crop) == 4 and all(isinstance(v, (int, float)) for v in crop):
+            crop = [[crop[0], crop[1]], [crop[2], crop[1]], [crop[2], crop[3]], [crop[0], crop[3]]]
+        if len(crop) != 4:
+            raise ManifestError('image.crop must be a box [x0,y0,x1,y1] or four corner points')
+        return crop_quad(origin_bgr, crop, float(ref.get('inset', 0.03)))
+    new = cv2.imread(str(Path(ref).expanduser()))
+    if new is None:
+        raise ManifestError(f'Cannot read photo {ref}')
+    return new
+
+
+def fit_photo(new, polygon, shape, bbox, item):
+    """The new picture laid onto the area at full canvas size. A four-sided area keeps its tilt (the picture is fitted
+    upright, then laid onto the quad); any other shape gets the picture fitted to its bounding box."""
+    h, w = shape
+    x0, y0, x1, y1 = bbox
+    focus, zoom = item.get('focus', (0.5, 0.5)), item.get('zoom', 1.0)
+    if len(polygon) == 4 and item.get('tilt', True):
+        quad = order_quad(polygon)
+        qw = int(round((np.linalg.norm(quad[1]-quad[0])+np.linalg.norm(quad[2]-quad[3]))/2))
+        qh = int(round((np.linalg.norm(quad[3]-quad[0])+np.linalg.norm(quad[2]-quad[1]))/2))
+        upright = cover(new, max(qw, 8), max(qh, 8), focus, zoom)
+        matrix = cv2.getPerspectiveTransform(np.array([[0, 0], [qw, 0], [qw, qh], [0, qh]], 'float32'), quad)
+        return cv2.warpPerspective(upright, matrix, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    fitted = np.zeros((h, w, 3), np.uint8)
+    fitted[y0:y1, x0:x1] = cover(new, x1-x0, y1-y0, focus, zoom)
+    return fitted
+
+
+def replace_photo(base_bgr, item, paper_bgr, origin_bgr=None):
     h, w = base_bgr.shape[:2]
     polygon = [[int(min(w-1, max(0, p[0]))), int(min(h-1, max(0, p[1])))] for p in item['polygon']]
     if len(polygon) < 3:
         raise ManifestError('A photo polygon needs at least 3 points')
-    new = cv2.imread(str(Path(item['image']).expanduser()))
-    if new is None:
-        raise ManifestError(f"Cannot read photo {item['image']}")
-    mask = photo_mask(base_bgr, polygon, paper_bgr)
+    new = load_photo(item['image'], origin_bgr if origin_bgr is not None else base_bgr)
+    mask = photo_mask(base_bgr, polygon, paper_bgr, band=int(item.get('band', 14)))
     ys, xs = np.where(mask > 0)
     if len(xs) == 0:
         raise ManifestError('Photo polygon covers nothing; check its points')
     x0, y0, x1, y1 = xs.min(), ys.min(), xs.max()+1, ys.max()+1
-    fitted = np.zeros_like(base_bgr)
-    fitted[y0:y1, x0:x1] = cover(new, x1-x0, y1-y0, item.get('focus', (0.5, 0.5)), item.get('zoom', 1.0))
+    fitted = fit_photo(new, polygon, (h, w), (x0, y0, x1, y1), item)
     alpha = cv2.GaussianBlur(mask.astype('float32')/255, (0, 0), 0.8)[..., None]
     return (base_bgr*(1-alpha)+fitted*alpha).astype('uint8'), float((mask > 0).mean())
 
@@ -579,8 +655,8 @@ def recompose(source_path, manifest, data_dir, find_font):
         paper = sample_color(img, manifest['paper']) if manifest.get('paper') else np.array([235, 225, 205], 'float32')
         report['photos'] = []
         for item in photos:
-            base, covered = replace_photo(base, item, paper)
-            report['photos'].append({'image': Path(item['image']).name, 'area': round(covered, 3)})
+            base, covered = replace_photo(base, item, paper, img)
+            report['photos'].append({'image': 'crop' if isinstance(item['image'], dict) else Path(item['image']).name, 'area': round(covered, 3)})
 
     old_text = np.zeros((h, w), np.uint8)
     for _, _, style in styles:
@@ -743,11 +819,10 @@ def build_layers(source_path, manifest, data_dir, find_font):
         frame = {'id': f'image-{index}', 'x': x0, 'y': y0, 'w': x1-x0, 'h': y1-y0, 'px': x0, 'py': y0, 'pw': x1-x0, 'ph': y1-y0,
                  'source': _data_url(img[y0:y1, x0:x1]), 'alphaMask': _data_url(rgba), 'changed': False,
                  'mask': 'polygon', 'origin': 'host-model-manifest', 'rotation': 0}
-        if item.get('image'):          # optional: arrive with the new picture already in
-            new = cv2.imread(str(Path(item['image']).expanduser()))
-            if new is None:
-                raise ManifestError(f"Cannot read photo {item['image']}")
-            frame.update(source=_data_url(cover(new, x1-x0, y1-y0, item.get('focus', (0.5, 0.5)), item.get('zoom', 1.0))), changed=True)
+        if item.get('image'):          # optional: arrive with the new picture already in (a file, or {crop: area of the poster})
+            new = load_photo(item['image'], img)
+            fitted = fit_photo(new, polygon, (h, w), (x0, y0, x1, y1), item)
+            frame.update(source=_data_url(fitted[y0:y1, x0:x1]), changed=True)
         frames.append(frame)
     for index, (item, mask) in enumerate(zip(cutouts, cut_masks)):
         ys, xs = np.where(mask > 0)

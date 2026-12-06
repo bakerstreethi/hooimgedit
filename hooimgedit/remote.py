@@ -237,7 +237,8 @@ def clean_manifest(manifest, recompose=False):
     manifest = normalize_manifest(json.loads(json.dumps(manifest)))
     if not recompose:
         for photo in manifest.get('photos') or []:
-            photo.pop('image', None)       # no server file paths; the person drops pictures in the editor
+            if not (isinstance(photo.get('image'), dict) and photo['image'].get('crop')):
+                photo.pop('image', None)   # no server file paths; {crop: area of the poster itself} is fine, the person drops other pictures in the editor
     if len(manifest.get('texts') or []) > 80 or len(manifest.get('photos') or []) > 20 or len(manifest.get('cutouts') or []) > 30:
         raise ValueError('Too many texts or photos')
     return check_shapes(manifest)
