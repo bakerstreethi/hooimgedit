@@ -43,7 +43,7 @@ GUIDE = (
     'elements [{label: your own name for the thing, action: text|image|cutout|background, box:[x0,y0,x1,y1] or polygon, '
     'text: for action text, the wording exactly as printed now; stylised: true for hand-drawn, outlined or 3-D lettering}]. '
     'text = real text to retype; image = a picture area to replace; cutout = any thing that sits in front of something and should be movable or '
-    'replaceable (a person, an animal, a tree, a sticker; the spot it leaves is filled from its surroundings); background (everything you do not list) needs no box. Name what is actually in this picture and give each distinct thing its own element; anything left unlisted stays inside the background and disappears if the background is replaced. '
+    'replaceable (a person, an animal, a tree, a sticker; the spot it leaves is filled from its surroundings); background (everything you do not list) needs no box. Every line of lettering is its own text entry (headline, quote, button label, URL, small print), and the box of a stylised word covers the WHOLE word, not one letter. A manifest with no text at all is refused (noTextOnPoster: true only for a poster with no lettering). Name what is actually in this picture and give each distinct thing its own element; anything left unlisted stays inside the background and disappears if the background is replaced. '
     'paper [x,y] = ONE pixel on plain paper. Be rough; the service does all '
     'measuring, erasing and cut-out. Hand the picture over in this order of preference: (1) if the tool accepts a file (image), pass the '
     'attached picture; (2) pass imageUrl if the picture has a public https address; (3) otherwise call with just the manifest, then '
@@ -97,6 +97,7 @@ TOOLS = [
                    'properties': {'download_url': {'type': 'string'}, 'file_id': {'type': 'string'},
                                   'mime_type': {'type': 'string'}, 'file_name': {'type': 'string'}},
                    'required': ['download_url', 'file_id'], 'additionalProperties': False},
+         'noTextOnPoster': {'type': 'boolean', 'description': 'Set true ONLY when the poster has no lettering at all; otherwise a manifest without text is refused'},
          'imageSize': {'type': 'array', 'items': {'type': 'number'}, 'description': '[width, height] of the picture the manifest coordinates refer to; the service rescales if the file picked later has another size'},
          'manifest': {'type': 'object'}}, 'required': ['manifest']}},
 ]
@@ -325,10 +326,11 @@ def call_tool(name, args, base):
                   'photoFrames': len(document['imageFrames']), 'cutoutLayers': cutouts,
                   'warnings': document.get('warnings') or [],
                   'next': 'Give editorUrl to the person. Click text to retype it; drop or paste pictures onto photo areas.'}
-        if not document['layers'] and not cutouts:
-            result['check'] = ('INCOMPLETE? Only photo rectangles came back: no text layers and no cut-outs. If the poster has lettering, '
-                               'people, objects or a logo, list each of them in elements (text / cutout) and call again before handing over the link. '
-                               'Things you leave out stay in the background and vanish when the person replaces it.')
+        if not document['layers'] and not args.get('noTextOnPoster'):
+            raise ValueError('REFUSED: no link was made because the inventory has no text at all. Posters nearly always carry lettering, and anything you do '
+                             'not list stays baked into the background and disappears when the person replaces it. Look at the poster again, list EVERY '
+                             'line of text as its own elements entry (action "text", with box and text), plus every distinct object, then call again with '
+                             'the full inventory. Only if the poster truly has no lettering, call again with noTextOnPoster: true.')
         return result
     raise ValueError('Unknown tool')
 

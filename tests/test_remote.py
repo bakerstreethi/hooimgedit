@@ -368,3 +368,21 @@ class NoForegroundSeedTest(unittest.TestCase):
         prior[10:60, 10:60] = 1.0                      # the model only finds something elsewhere
         mask = extract_subjects(img, [{'box': [100, 100, 300, 200], 'mode': 'auto'}], prior)
         self.assertEqual(mask.shape, (300, 400))
+
+
+class NoTextRefusedTest(RemoteTest):
+    def test_inventory_without_text_is_refused_unless_declared(self):
+        upload_id = remote.store_image(poster_bytes())
+        photos_only = {'photos': [{'polygon': [[20, 40], [280, 40], [280, 200], [20, 200]]}]}
+        _, body = self.tool('open_poster_editor', {'uploadId': upload_id, 'manifest': photos_only})
+        self.assertIn('REFUSED', body['error']['message'])
+        _, body = self.tool('open_poster_editor', {'uploadId': upload_id, 'manifest': photos_only, 'noTextOnPoster': True})
+        result = json.loads(body['result']['content'][0]['text'])
+        self.assertEqual(result['textLayers'], 0)
+
+    def test_palette_comes_from_the_picture_when_there_is_no_text(self):
+        upload_id = remote.store_image(poster_bytes())
+        _, body = self.tool('open_poster_editor', {'uploadId': upload_id, 'noTextOnPoster': True,
+                                                   'manifest': {'photos': [{'polygon': [[20, 40], [280, 40], [280, 200], [20, 200]]}]}})
+        doc = service.read_doc(json.loads(body['result']['content'][0]['text'])['documentId'])
+        self.assertGreaterEqual(len(doc['originalPalette']), 2)

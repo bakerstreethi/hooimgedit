@@ -105,6 +105,8 @@ Write the inventory as an `elements` list. Coordinates are pixels of the picture
    {"label": "sky and grass", "action": "background"}]}
 ```
 
+**Every line of lettering is its own `text` entry** (headline, quote, button label, URL, small print). For a stylised word the box covers the whole word, not one letter. The hosted tool refuses an inventory with no text at all (pass `noTextOnPoster: true` only for a poster that truly has none), and a simplified manifest used to get past an error is a failed result: report the error instead.
+
 `action` is one of three verbs, plus the remainder:
 
 | action | Meaning | Needs |

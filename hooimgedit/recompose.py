@@ -633,6 +633,22 @@ def recompose(source_path, manifest, data_dir, find_font):
     return out.getvalue(), {**report, 'warnings': warnings}
 
 
+def _palette(layers, img_bgr, count=5):
+    """Text colours first, then the picture's own dominant colours: a poster with no text layers still gets a real palette (colour schemes, swatches)."""
+    colours = list(dict.fromkeys(l['color'] for l in layers))
+    try:
+        small = cv2.resize(img_bgr, (96, int(96*img_bgr.shape[0]/img_bgr.shape[1]) or 1), interpolation=cv2.INTER_AREA).reshape(-1, 3).astype(np.float32)
+        cv2.setRNGSeed(1)
+        _, labels, centres = cv2.kmeans(small, count, None, (cv2.TERM_CRITERIA_EPS+cv2.TERM_CRITERIA_MAX_ITER, 20, 1.0), 2, cv2.KMEANS_PP_CENTERS)
+        order = np.argsort(-np.bincount(labels.ravel(), minlength=count))
+        for i in order:
+            b, g, r = [int(v) for v in centres[i]]
+            colours.append('#%02x%02x%02x' % (r, g, b))
+    except Exception:
+        pass
+    return list(dict.fromkeys(colours))[:max(count, len(layers) and 5)]
+
+
 # ---------- the same manifest, but as layers for the browser editor ----------
 
 def _data_url(bgr_or_rgba):
@@ -765,4 +781,4 @@ def build_layers(source_path, manifest, data_dir, find_font):
         raise ManifestError('Give texts, photos or cutouts (or an elements list)')
     return {'schemaVersion': '0.5', 'width': w, 'height': h, 'source': _data_url(img), 'status': 'needs_review',
             'warnings': warnings, 'layers': layers,
-            'imageFrames': frames, 'originalPalette': list(dict.fromkeys(l['color'] for l in layers))}
+            'imageFrames': frames, 'originalPalette': _palette(layers, img)}
