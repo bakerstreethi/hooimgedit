@@ -105,6 +105,8 @@ How to decide whether something gets its own line: would the person want to rety
 
 **Pass B: one `elements` entry per line of the inventory** (fields below). Then check: the number of entries equals the number of inventory lines, so nothing was dropped because it looked minor. Include a thing's own outline in its box (a sticker's white edge, a drop shadow), or a rim of it stays behind. A stylised word gets one box around the whole word, not one letter.
 
+**Runs locally.** The engine in this skill works inside your own code sandbox (`python3 hoo.py recompose` for the finished picture, `python3 hoo.py page` for an editor file). Nothing has to be uploaded anywhere, so use it whenever an outside tool is blocked, unavailable or slow. Never answer such a request by regenerating the picture or by writing a one-off editor page.
+
 **Pass C, only if you have a shell and the picture file: check the boxes before calling the tool.** Draw each box or polygon on a copy of the picture (Pillow `ImageDraw`, one colour per kind), look at it once, and move any box that cuts a letter, misses a sticker's edge or covers a neighbour. A box that is 10 px off costs a ghost letter or a rim of old pixels; a minute here saves a rerun. Skip this when you cannot run code: rough boxes are still accepted.
 
 **Leave untouched what was not asked about.** Lines the person did not change are `keep` (or `text` without `changed`): their real pixels stay. Only the things named in the request are redrawn. If only the background changes, nothing else moves.
