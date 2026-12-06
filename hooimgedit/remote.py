@@ -43,7 +43,7 @@ GUIDE = (
     'elements [{label: your own name for the thing, action: text|image|cutout|keep|background, box:[x0,y0,x1,y1] or polygon, '
     'text: for action text, the wording exactly as printed now; stylised: true for hand-drawn, outlined or 3-D lettering}]. '
     'text = real text to retype; image = a picture area to replace; cutout = any thing that sits in front of something and should be movable or '
-    'replaceable (a person, an animal, a tree, a sticker; the spot it leaves is filled from its surroundings); keep/background need no box. '
+    'replaceable (a person, an animal, a tree, a sticker; the spot it leaves is filled from its surroundings); keep/background need no box (keep and background are part of the base picture and vanish if the background is replaced: anything that must survive a background change, such as a QR code, logo, sticker or title card, is a cutout). '
     'paper [x,y] = ONE pixel on plain paper. Be rough; the service does all '
     'measuring, erasing and cut-out. Hand the picture over in this order of preference: (1) if the tool accepts a file (image), pass the '
     'attached picture; (2) pass imageUrl if the picture has a public https address; (3) otherwise call with just the manifest, then '

@@ -32,3 +32,5 @@ details#p-adv{margin-top:16px;font-size:12px;color:#5b6475}details#p-adv summary
 .zoom button{display:flex;align-items:center;justify-content:center;line-height:1;padding:0}
 #inspector label.custom{display:flex!important;flex-direction:row;align-items:center;justify-content:space-between}
 
+
+.flash{background:#fff3b0;border-radius:6px;transition:background .3s}.bgrow{font-weight:600}

@@ -112,7 +112,7 @@ Write the inventory as an `elements` list. Coordinates are pixels of the picture
 | `text` | Real text the person can retype. Add `"stylised": true` for hand-drawn, outlined, shadowed or 3-D lettering: it is then lifted out as a movable picture instead, because plain type cannot imitate it | `box`, and `text` (the wording that should appear) |
 | `image` | A picture area that can be replaced (a photo, a QR code, a logo) | `polygon` (or `box`) |
 | `cutout` | A thing to lift out as its own layer, so it can be moved or replaced. The spot it leaves is filled from its surroundings. Works for anything: a person, an animal, a tree, a product | `box` around it |
-| `keep` | Leave exactly as it is | nothing |
+| `keep` | Leave exactly as it is. It is part of the background picture, so it disappears if the background is replaced: anything that must survive a background change (a QR code, a logo, stickers, doodles, a title card) is a `cutout`, not `keep` | nothing |
 | `background` | The rest of the picture | nothing |
 
 **The editor gets the whole inventory every time, even when the request is one small change.** A person who asked only for a title change still expects to move the people or swap the photo afterwards, so list every text line, every photo area and every person, animal or object that sits in front of something (a person with a white sticker outline is ONE cutout whose box includes the outline). The PNG is not affected: only lines marked `"changed": true` are redrawn, everything else keeps its real pixels. An editor that opens with a single layer means the inventory was skipped.
