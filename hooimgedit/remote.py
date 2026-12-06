@@ -92,7 +92,8 @@ TOOLS = [
                     'cutout {box} = any distinct thing you found, whatever it is, lifted out as its own movable layer, its spot filled from the surroundings; keep and background need no box. '
                     'Also accepted: paper [x,y] (ONE pixel on plain paper, not a colour or box), font, textDefaults, and the older groups texts, photos, subjects. '
                     'Coordinates are pixels of the original image. The service does all cut-out, measuring, erasing and layer building with no further model call, '
-                    'and returns an editorUrl: give it to the person; they click text to retype it and drop pictures on the photo areas.',
+                    'and returns an editorUrl: give it to the person; they click text to retype it and drop pictures on the photo areas. '
+                    'The reply also lists unlistedPictures: large picture-like areas you did not put in the manifest (a scene, a photo, a banner). If the person may swap or move any of them, add them as image or cutout elements and call again; a logo, icon, sticker or ornament is a cutout too. ',
      'inputSchema': {'type': 'object', 'properties': {
          'uploadId': {'type': 'string'}, 'imageUrl': {'type': 'string', 'description': 'https URL of the image (alternative to uploadId)'},
          'image': {'type': 'object', 'description': 'The attached poster picture, when the host passes files to tools (ChatGPT)',
@@ -398,7 +399,7 @@ def call_tool(name, args, base):
         cutouts = sum(1 for f in document['imageFrames'] if f.get('kind') == 'cutout')
         result = {'editorUrl': link, 'documentId': document['id'], 'textLayers': len(document['layers']),
                   'photoFrames': len(document['imageFrames']), 'cutoutLayers': cutouts,
-                  'warnings': document.get('warnings') or [],
+                  'warnings': document.get('warnings') or [], 'unlistedPictures': document.get('unlisted') or [],
                   'next': 'Give editorUrl to the person. Click text to retype it; drop or paste pictures onto photo areas.'}
         if not document['layers']:
             result['note'] = ('No text layers were made. If the poster has lettering you did not list, anything unlisted stays in the background '

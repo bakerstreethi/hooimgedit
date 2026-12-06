@@ -189,6 +189,34 @@ def rect_cut(img_bgr, box, iters=6, pad=8):
     return out
 
 
+SMALL_BOX = 90000          # px area: logos, icons, stickers, tape; people and scenes are bigger
+
+
+def backdrop_cut(img_bgr, box, tolerance=24):
+    """For small flat things without the model: the backdrop is the colour around the edge of the box, the thing is whatever differs
+    from it. Gaps in line art are closed and the outer shape is filled."""
+    h, w = img_bgr.shape[:2]
+    x0, y0, x1, y1 = box
+    roi = img_bgr[y0:y1, x0:x1]
+    if roi.shape[0] < 8 or roi.shape[1] < 8:
+        return np.zeros((h, w), np.uint8)
+    lab = cv2.cvtColor(roi, cv2.COLOR_BGR2LAB).astype('float32')
+    ring = np.concatenate([lab[:3].reshape(-1, 3), lab[-3:].reshape(-1, 3), lab[:, :3].reshape(-1, 3), lab[:, -3:].reshape(-1, 3)])
+    backdrop = np.median(ring, axis=0)
+    diff = (np.linalg.norm(lab-backdrop, axis=2) > tolerance).astype('uint8')*255
+    diff = cv2.morphologyEx(diff, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
+    contours, _ = cv2.findContours(diff, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    out = np.zeros((h, w), np.uint8)
+    local = np.zeros(diff.shape, np.uint8)
+    keep = [c for c in contours if cv2.contourArea(c) >= 0.01*diff.size]
+    if keep:
+        cv2.drawContours(local, keep, -1, 255, -1)
+        if local.mean() > 0.92*255:          # the whole box differs from its rim: nothing separable
+            return out
+        out[y0:y1, x0:x1] = local
+    return out
+
+
 def color_cut(img_bgr, box, iters=6):
     """Thin dark-green things (branches) that saliency ignores: seed from hue, in its own GrabCut so the
     green does not leak into the colour model of the other subjects."""
@@ -293,17 +321,21 @@ def extract_subjects(img_bgr, subjects, prior=None, iters=6, paper=None):
             x0, y0, x1, y1 = args[1]
             out[y0:y1, x0:x1] = 255          # last resort: the box itself, never a failed call
             return out
+    small_only = bool(rects or colors or papers) and all((b[2]-b[0])*(b[3]-b[1]) < SMALL_BOX for b in rects+colors+papers) and not seeded
     for box in rects:
-        mask = cv2.bitwise_or(mask, safe(rect_cut, img_bgr, box, iters))
+        piece = backdrop_cut(img_bgr, box) if (box[2]-box[0])*(box[3]-box[1]) < SMALL_BOX else None
+        if piece is None or not piece.any():
+            piece = safe(rect_cut, img_bgr, box, iters)
+        mask = cv2.bitwise_or(mask, piece)
     for box in colors:
         mask = cv2.bitwise_or(mask, safe(color_cut, img_bgr, box, iters))
     for box in papers:
         mask = cv2.bitwise_or(mask, paper_cut(img_bgr, box, np.array([235, 225, 205], 'float32') if paper is None else paper))
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3) if small_only else (5, 5), np.uint8))
     count, lab, stats, _ = cv2.connectedComponentsWithStats(mask)
     keep = np.zeros_like(mask)
     for i in range(1, count):
-        if stats[i, 4] > 2500:
+        if stats[i, 4] > (80 if small_only else 2500):
             keep[lab == i] = 255
     return keep
 
@@ -737,23 +769,89 @@ def recompose(source_path, manifest, data_dir, find_font):
     return out.getvalue(), {**report, 'warnings': warnings}
 
 
-def _palette(layers, img_bgr, count=5):
-    """Text colours first, then the picture's own dominant colours: a poster with no text layers still gets a real palette (colour schemes, swatches)."""
-    colours = list(dict.fromkeys(l['color'] for l in layers))
+def photo_regions(img_bgr, block=12, distinct=80, min_fraction=0.012):
+    """Large picture-like areas (photos, scenes), found without any model: a photo block holds many different colours, flat
+    paper, lettering and line art hold few. Returns a 0/255 mask the size of the picture."""
+    h, w = img_bgr.shape[:2]
+    gh, gw = h//block, w//block
+    if gh < 4 or gw < 4:
+        return np.zeros((h, w), np.uint8)
+    q = (img_bgr >> 3).astype(np.uint32)
+    code = (q[..., 0] << 10) | (q[..., 1] << 5) | q[..., 2]
+    counts = np.zeros((gh, gw), np.float32)
+    for y in range(gh):
+        row = code[y*block:(y+1)*block]
+        for x in range(gw):
+            counts[y, x] = len(np.unique(row[:, x*block:(x+1)*block]))
+    grid = (counts >= distinct).astype(np.uint8)
+    grid = cv2.morphologyEx(grid, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    grid = cv2.morphologyEx(grid, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    full = np.zeros((h, w), np.uint8)
+    full[:gh*block, :gw*block] = cv2.resize(grid*255, (gw*block, gh*block), interpolation=cv2.INTER_NEAREST)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(full)
+    keep = np.zeros_like(full)
+    for i in range(1, count):
+        if stats[i, 4] >= min_fraction*h*w:
+            keep[labels == i] = 255
+    return keep
+
+
+def unlisted_pictures(photo_mask, covered_mask):
+    """Boxes of picture-like areas that no element covers: they stay in the background."""
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(photo_mask)
+    out = []
+    for i in range(1, count):
+        region = labels == i
+        if (covered_mask[region] > 0).mean() < 0.4:
+            x, y, w, h = [int(v) for v in stats[i, :4]]
+            out.append([x, y, x+w, y+h])
+    return out
+
+
+def _palette(layers, img_bgr, count=6, photos=None):
+    """The poster's design colours: dominant colours of everything that is not a photo, weighted towards colour over plain paper,
+    then the text colours. A poster with no text still gets a real palette (colour schemes, swatches)."""
+    colours = []
     try:
-        small = cv2.resize(img_bgr, (96, int(96*img_bgr.shape[0]/img_bgr.shape[1]) or 1), interpolation=cv2.INTER_AREA).reshape(-1, 3).astype(np.float32)
+        small = cv2.resize(img_bgr, (160, int(160*img_bgr.shape[0]/img_bgr.shape[1]) or 1), interpolation=cv2.INTER_AREA)
+        pixels = small.reshape(-1, 3)
+        if photos is not None:
+            keep = cv2.resize(photos, (small.shape[1], small.shape[0]), interpolation=cv2.INTER_NEAREST).reshape(-1) == 0
+            if keep.sum() > 200:
+                pixels = pixels[keep]
+        pixels = pixels.astype(np.float32)
         cv2.setRNGSeed(1)
-        _, labels, centres = cv2.kmeans(small, count, None, (cv2.TERM_CRITERIA_EPS+cv2.TERM_CRITERIA_MAX_ITER, 20, 1.0), 2, cv2.KMEANS_PP_CENTERS)
-        order = np.argsort(-np.bincount(labels.ravel(), minlength=count))
+        _, labels, centres = cv2.kmeans(pixels, count, None, (cv2.TERM_CRITERIA_EPS+cv2.TERM_CRITERIA_MAX_ITER, 20, 1.0), 2, cv2.KMEANS_PP_CENTERS)
+        sizes = np.bincount(labels.ravel(), minlength=count)
+        def sat(c):
+            b, g, r = c
+            return (max(c)-min(c))/(max(c)+1e-6)
+        order = sorted(range(count), key=lambda i: -(sizes[i]*(0.6+sat(centres[i]))))
         for i in order:
             b, g, r = [int(v) for v in centres[i]]
             colours.append('#%02x%02x%02x' % (r, g, b))
     except Exception:
         pass
-    return list(dict.fromkeys(colours))[:max(count, len(layers) and 5)]
+    colours += [l['color'] for l in layers]
+    return list(dict.fromkeys(colours))[:max(count, 6)]
 
 
 # ---------- the same manifest, but as layers for the browser editor ----------
+
+def _clip_path(local_mask):
+    """The outline of a layer as a CSS clip-path (percent of its own box). The editor uses it so a tap only counts on the layer's real
+    shape: boxes of neighbouring pictures overlap, shapes do not."""
+    h, w = local_mask.shape[:2]
+    contours, _ = cv2.findContours((local_mask > 127).astype('uint8'), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None
+    contour = max(contours, key=cv2.contourArea)
+    epsilon = max(1.0, 0.004*cv2.arcLength(contour, True))
+    approx = cv2.approxPolyDP(contour, epsilon, True).reshape(-1, 2)
+    if len(approx) < 3:
+        return None
+    return 'polygon(' + ','.join('%.2f%% %.2f%%' % (x/w*100, y/h*100) for x, y in approx[:200]) + ')'
+
 
 def _data_url(bgr_or_rgba):
     ok, buf = cv2.imencode('.png', bgr_or_rgba)
@@ -853,7 +951,7 @@ def build_layers(source_path, manifest, data_dir, find_font):
         rgba = np.dstack([np.full_like(alpha, 255)]*3 + [alpha])
         frame = {'id': f'image-{index}', 'x': x0, 'y': y0, 'w': x1-x0, 'h': y1-y0, 'px': x0, 'py': y0, 'pw': x1-x0, 'ph': y1-y0,
                  'source': _data_url(img[y0:y1, x0:x1]), 'alphaMask': _data_url(rgba), 'changed': False,
-                 'mask': 'polygon', 'origin': 'host-model-manifest', 'rotation': 0}
+                 'clip': _clip_path(mask[y0:y1, x0:x1]), 'mask': 'polygon', 'origin': 'host-model-manifest', 'rotation': 0}
         if item.get('image'):          # optional: arrive with the new picture already in (a file, or {crop: area of the poster})
             new = load_photo(item['image'], img)
             fitted = fit_photo(new, polygon, (h, w), (x0, y0, x1, y1), item)
@@ -876,12 +974,23 @@ def build_layers(source_path, manifest, data_dir, find_font):
         patch = np.dstack([filled[py0:py1, px0:px1], cv2.GaussianBlur(hole[py0:py1, px0:px1], (0, 0), 1.0)])
         frames.append({'id': f'cutout-{index}', 'label': label, 'kind': 'cutout', 'x': x0, 'y': y0, 'w': x1-x0, 'h': y1-y0,
                        'px': px0, 'py': py0, 'pw': px1-px0, 'ph': py1-py0, 'source': _data_url(img[y0:y1, x0:x1]),
-                       'alphaMask': _data_url(rgba), 'patch': _data_url(patch), 'patchStatus': 'unverified',
+                       'alphaMask': _data_url(rgba), 'clip': _clip_path(mask[y0:y1, x0:x1]), 'patch': _data_url(patch), 'patchStatus': 'unverified',
                        'patchMethod': 'telea-inpaint', 'changed': False, 'mask': 'cutout', 'origin': 'host-model-manifest', 'rotation': 0})
         if (x1-x0)*(y1-y0) > 0.15*w*h:
             warnings.append(f'"{label}" is large: the filled background behind it is approximate; check it after moving it')
     if not (layers or frames):
         raise ManifestError('Give texts, photos or cutouts (or an elements list)')
-    return {'schemaVersion': '0.5', 'width': w, 'height': h, 'source': _data_url(img), 'status': 'needs_review',
-            'warnings': warnings, 'layers': layers,
-            'imageFrames': frames, 'originalPalette': _palette(layers, img)}
+    photos_found = photo_regions(img)
+    listed = np.zeros((h, w), np.uint8)
+    for frame in frames:
+        listed[frame['y']:frame['y']+frame['h'], frame['x']:frame['x']+frame['w']] = 255
+    unlisted = unlisted_pictures(photos_found, listed)
+    for box in unlisted:
+        warnings.append(f'A picture-like area at {box} is not listed. It stays in the background and disappears if the background is replaced. '
+                        'If the person may swap or move it, add it as an image or cutout and call again.')
+    document = {'schemaVersion': '0.5', 'width': w, 'height': h, 'source': _data_url(img), 'status': 'needs_review',
+                'warnings': warnings, 'layers': layers, 'imageFrames': frames, 'unlisted': unlisted,
+                'originalPalette': _palette(layers, img, photos=photos_found)}
+    if photos_found.any():
+        document['photoMask'] = _data_url(np.dstack([np.full_like(photos_found, 255)]*3 + [photos_found]))
+    return document

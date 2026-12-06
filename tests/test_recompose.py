@@ -198,3 +198,40 @@ class SaliencyMemoryGuard(unittest.TestCase):
                 os.environ.pop('HOOIMGEDIT_SALIENCY', None)
             else:
                 os.environ['HOOIMGEDIT_SALIENCY'] = old
+
+
+class PictureAreasTest(unittest.TestCase):
+    def poster(self):
+        img = np.full((600, 500, 3), (205, 225, 240), np.uint8)
+        rng = np.random.default_rng(3)
+        img[100:340, 40:300] = rng.integers(0, 255, (240, 260, 3), dtype=np.uint8)      # busy area = a photo
+        cv2.putText(img, 'HELLO', (40, 450), cv2.FONT_HERSHEY_SIMPLEX, 2, (30, 30, 30), 5)
+        return img
+
+    def test_finds_the_photo_not_the_lettering(self):
+        mask = recompose.photo_regions(self.poster())
+        self.assertGreater(mask[200, 150], 0)
+        self.assertEqual(mask[430, 100], 0)
+
+    def test_unlisted_pictures_are_reported(self):
+        mask = recompose.photo_regions(self.poster())
+        covered = np.zeros_like(mask)
+        self.assertEqual(len(recompose.unlisted_pictures(mask, covered)), 1)
+        covered[100:340, 40:300] = 255
+        self.assertEqual(recompose.unlisted_pictures(mask, covered), [])
+
+    def test_small_flat_thing_is_cut_without_the_model(self):
+        img = np.full((300, 300, 3), (205, 225, 240), np.uint8)
+        cv2.circle(img, (150, 150), 30, (40, 60, 160), -1)
+        out = recompose.backdrop_cut(img, [100, 100, 200, 200])
+        self.assertGreater(out[150, 150], 0)
+        self.assertEqual(out[105, 105], 0)
+
+    def test_layers_carry_a_clip_shape_and_palette(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'p.png'
+            cv2.imwrite(str(path), self.poster())
+            doc = recompose.build_layers(path, {'photos': [{'polygon': [[40, 100], [300, 100], [300, 340], [40, 340]]}]}, Path(tmp), lambda *a, **k: None)
+            self.assertTrue(doc['imageFrames'][0]['clip'].startswith('polygon('))
+            self.assertEqual(doc['unlisted'], [])
+            self.assertGreaterEqual(len(doc['originalPalette']), 2)

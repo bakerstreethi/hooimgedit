@@ -8,7 +8,7 @@
 #pick{position:fixed;inset:0;z-index:60;background:#f4f5f9;display:flex;align-items:center;justify-content:center;padding:20px}#pick[hidden]{display:none}#pick .card{background:white;border-radius:18px;box-shadow:0 8px 40px #19223922;padding:28px;max-width:420px;text-align:center}#pick .upload.primary{padding:16px;font-size:17px;color:white;background:#6242b3}#pickmsg{color:#7a8498;word-break:break-word}#tabs{display:none}
 @media(max-width:800px){header{height:52px;padding:8px 10px;gap:8px}header b{font-size:18px}header small{display:none}nav button{padding:7px 8px;font-size:12px;white-space:nowrap}nav{gap:5px}
 main{display:block;height:calc(100dvh - 52px - 56px)}#workspace{height:100%;padding:12px;overflow:auto;-webkit-overflow-scrolling:touch}
-aside{position:fixed;left:0;right:0;bottom:56px;max-height:50dvh;z-index:30;border-top:1px solid #e4e7ee;box-shadow:0 -8px 24px #0002;display:none;padding:14px}
+aside{position:fixed;left:0;right:0;bottom:56px;max-height:40dvh;z-index:30;border-top:1px solid #e4e7ee;box-shadow:0 -8px 24px #0002;display:none;padding:14px}
 body[data-panel=photos] aside:not(#inspector),body[data-panel=layers] aside:not(#inspector){display:block}body[data-panel=props] #inspector{display:block}
 #tabs{display:flex;position:fixed;left:0;right:0;bottom:0;height:56px;background:white;border-top:1px solid #e4e7ee;z-index:40}#tabs button{flex:1;border:0;border-radius:0;font-size:15px}#tabs button.on{color:#6242b3;background:#f2edff}
 .zoom{bottom:68px;right:10px}.handle{width:30px;height:30px;bottom:-15px;right:-15px;border-radius:50%}.mover{width:32px;height:32px;top:-16px;left:-16px;font-size:17px}
@@ -34,3 +34,13 @@ details#p-adv{margin-top:16px;font-size:12px;color:#5b6475}details#p-adv summary
 
 
 .flash{background:#fff3b0;border-radius:6px;transition:background .3s}.bgrow{font-weight:600}
+
+#panelclose{display:none}
+@media(max-width:800px){
+body[data-panel=layers] #workspace,body[data-panel=props] #workspace{padding-bottom:calc(40dvh + 24px)}
+body[data-panel=layers] #panelclose,body[data-panel=props] #panelclose{display:block;position:fixed;right:10px;bottom:calc(56px + 40dvh - 2px);z-index:45;padding:6px 14px;border-radius:12px 12px 0 0;border-bottom:0;box-shadow:0 -4px 12px #0001;font-size:13px}
+body[data-panel=props] #inspector{max-height:40dvh}
+#p-photo>.upload{background:#6242b3;color:#fff;border-color:transparent;padding:12px}
+}
+@media(max-width:800px){.zoom{top:auto!important;right:auto!important;left:10px;bottom:68px}body[data-panel=layers] .zoom,body[data-panel=props] .zoom{bottom:calc(56px + 40dvh + 8px)}}
+.node.photo{pointer-events:none}.node.photo .photo-content,.node.photo .mover,.node.photo .handle{pointer-events:auto}.node.photo.bg .photo-content{pointer-events:none}

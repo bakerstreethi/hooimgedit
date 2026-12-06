@@ -111,6 +111,8 @@ How to decide whether something gets its own line: would the person want to rety
 
 **Reordering or reusing the poster's own pictures** needs no new files: give each picture slot `"image": {"crop": [four corners of the picture to copy from]}`.
 
+After the tool answers, read `unlistedPictures` and the warnings: each unlisted box is a picture-like area you missed. Add it as an `image` (a photo or scene to swap) or a `cutout` (a logo, icon, sticker, ornament) and call again before giving the link to the person.
+
 If the tool returns a warning or error for one element, keep every other element and change only that one (for example `"mode": "rect"` for a cutout the model cannot see). A manifest simplified to get past an error is a failed result: say what failed instead of handing it over.
 
 Write the inventory as an `elements` list. Coordinates are pixels of the picture as you see it; boxes are `[x0,y0,x1,y1]`; rough is fine, tight is better.
