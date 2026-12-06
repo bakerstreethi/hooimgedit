@@ -38,8 +38,8 @@ def normalize_manifest(manifest):
                   becomes a movable picture instead, because plain type cannot imitate it)
       image       a picture area that can be replaced (polygon, or box)
       cutout      a thing to lift out as its own movable layer; the spot it leaves is filled from its surroundings (box)
-      keep        leave exactly as it is (nothing to do; listed so the plan is complete)
-      background  the rest of the picture (nothing to do)
+      background  the rest of the picture, whatever is left unlisted (no box needed)
+      keep        accepted for old manifests: with a box it is treated as a cutout
     Nothing here knows what a person, an animal or a tree is: the AI decides, the engine only cuts and measures."""
     if not isinstance(manifest, dict) or 'elements' not in manifest:
         return manifest
@@ -55,6 +55,8 @@ def normalize_manifest(manifest):
         action = str(el.get('action') or '').lower()
         label = str(el.get('label') or action)
         rest = {k: v for k, v in el.items() if k not in ('action', 'label', 'kind', 'stylised', 'note')}
+        if action == 'keep' and ('box' in rest or 'polygon' in rest):
+            action = 'cutout'          # a thing with a position is a layer; only box-less entries are plan notes
         if action in ('keep', 'background'):
             continue
         if action not in ELEMENT_ACTIONS:

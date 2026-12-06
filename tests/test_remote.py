@@ -348,3 +348,11 @@ class UnchangedLinesTest(unittest.TestCase):
             self.assertEqual([x['text'] for x in report['texts']], ['NEW'])
             result = cv2.imdecode(np.frombuffer(png, 'uint8'), cv2.IMREAD_COLOR)
             self.assertTrue((result[15:75, 10:150] == img[15:75, 10:150]).all())   # the untouched line is byte-identical
+
+
+class KeepWithBoxTest(unittest.TestCase):
+    def test_keep_with_a_box_becomes_a_layer_and_without_a_box_is_ignored(self):
+        from hooimgedit.recompose import normalize_manifest
+        out = normalize_manifest({'elements': [{'label': 'doodle', 'action': 'keep', 'box': [1, 1, 20, 20]},
+                                               {'label': 'plan note', 'action': 'keep'}]})
+        self.assertEqual([c['label'] for c in out['cutouts']], ['doodle'])

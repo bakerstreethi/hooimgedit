@@ -101,23 +101,20 @@ Write the inventory as an `elements` list. Coordinates are pixels of the picture
    {"label": "photo of the valley", "action": "image", "polygon": [[0,540],[180,560],[420,535],[720,470],[720,960],[0,960]]},
    {"label": "woman with a camera", "action": "cutout", "box": [585, 300, 662, 440]},
    {"label": "dog next to her", "action": "cutout", "box": [520, 380, 590, 450]},
-   {"label": "sparkle doodles", "action": "keep"},
+   {"label": "sparkle doodles", "action": "cutout", "box": [150, 700, 260, 790]},
    {"label": "sky and grass", "action": "background"}]}
 ```
 
-`action` is one of five verbs:
+`action` is one of three verbs, plus the remainder:
 
 | action | Meaning | Needs |
 |---|---|---|
-| `text` | Real text the person can retype. Add `"stylised": true` for hand-drawn, outlined, shadowed or 3-D lettering: it is then lifted out as a movable picture instead, because plain type cannot imitate it | `box`, and `text` (the wording that should appear) |
+| `text` | Words the person can retype. Add `"stylised": true` for hand-drawn, outlined, shadowed or 3-D lettering: it is then lifted out as a movable picture instead, because plain type cannot imitate it | `box`, and `text` (the wording that should appear) |
 | `image` | A picture area that can be replaced (a photo, a QR code, a logo) | `polygon` (or `box`) |
-| `cutout` | A thing to lift out as its own layer, so it can be moved or replaced. The spot it leaves is filled from its surroundings. Works for anything: a person, an animal, a tree, a product | `box` around it |
-| `keep` | Leave exactly as it is. It is part of the background picture, so it disappears if the background is replaced: anything that must survive a background change (a QR code, a logo, stickers, doodles, a title card) is a `cutout`, not `keep` | nothing |
-| `background` | The rest of the picture | nothing |
+| `cutout` | Any other distinct thing in the picture: lift it out as its own layer so it can be moved, replaced or removed. The spot it leaves is filled from its surroundings. It works for whatever you found, not for a fixed list of kinds | `box` around it |
+| `background` | Whatever you did not list (no box needed). It is the base picture and can be replaced as a whole | nothing |
 
-**The editor gets the whole inventory every time, even when the request is one small change.** A person who asked only for a title change still expects to move the people or swap the photo afterwards, so list every text line, every photo area and every person, animal or object that sits in front of something (a person with a white sticker outline is ONE cutout whose box includes the outline). The PNG is not affected: only lines marked `"changed": true` are redrawn, everything else keeps its real pixels. An editor that opens with a single layer means the inventory was skipped.
-
-List `keep` and `background` too: the list is the plan for the whole picture, and the person sees it. Use a cutout for anything that sits in front of something the person may change (a sticker on a photo, people on a backdrop); a `cutout` stays on top when the photo or backdrop is replaced.
+**You decide what the things are; the code decides nothing about kinds.** Look at this picture, name what is actually in it, and give each distinct thing its own element. A thing you list with a box becomes a layer; a thing you leave out stays inside the background and disappears if the background is replaced, so list everything the person could want to keep, move or remove.
 
 The older groups still work and can be mixed in: `texts`, `photos`, `subjects` (see below).
 
