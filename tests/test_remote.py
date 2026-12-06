@@ -370,19 +370,13 @@ class NoForegroundSeedTest(unittest.TestCase):
         self.assertEqual(mask.shape, (300, 400))
 
 
-class NoTextRefusedTest(RemoteTest):
-    def test_inventory_without_text_is_refused_unless_declared(self):
+class NoTextNoteTest(RemoteTest):
+    def test_no_text_is_a_note_not_a_refusal(self):
         upload_id = remote.store_image(poster_bytes())
         photos_only = {'photos': [{'polygon': [[20, 40], [280, 40], [280, 200], [20, 200]]}]}
         _, body = self.tool('open_poster_editor', {'uploadId': upload_id, 'manifest': photos_only})
-        self.assertIn('REFUSED', body['error']['message'])
-        _, body = self.tool('open_poster_editor', {'uploadId': upload_id, 'manifest': photos_only, 'noTextOnPoster': True})
         result = json.loads(body['result']['content'][0]['text'])
         self.assertEqual(result['textLayers'], 0)
-
-    def test_palette_comes_from_the_picture_when_there_is_no_text(self):
-        upload_id = remote.store_image(poster_bytes())
-        _, body = self.tool('open_poster_editor', {'uploadId': upload_id, 'noTextOnPoster': True,
-                                                   'manifest': {'photos': [{'polygon': [[20, 40], [280, 40], [280, 200], [20, 200]]}]}})
-        doc = service.read_doc(json.loads(body['result']['content'][0]['text'])['documentId'])
-        self.assertGreaterEqual(len(doc['originalPalette']), 2)
+        self.assertIn('note', result)
+        doc = service.read_doc(result['documentId'])
+        self.assertGreaterEqual(len(doc['originalPalette']), 2)      # palette comes from the picture

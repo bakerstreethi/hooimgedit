@@ -87,9 +87,13 @@ Look at each text line and decide before writing the manifest:
 
 Say which lines you treated as plain and which as stylised, so the person is not surprised.
 
-## Step 1: look once, list everything, write `manifest.json`
+## Step 1: look once, take inventory in words, then write `manifest.json`
 
-Get the picture size (`python3 -c "from PIL import Image;print(Image.open('POSTER.png').size)"`) and look at the picture. **First take inventory: name every distinct thing you can see, whatever it is** (people, animals, plants, products, logos, stickers, hand-drawn doodles, lettering, photos, shapes, the backdrop). Do not limit yourself to a fixed list of categories; you cannot know in advance what a picture contains, and you do not need to. Then decide, for each thing, what should happen to it. That decision is yours; the code only cuts, erases and measures.
+Get the picture size (`python3 -c "from PIL import Image;print(Image.open('POSTER.png').size)"`) and look at the picture. Work in two passes. **Do pass A before any JSON.**
+
+**Pass A: inventory in plain words.** Sweep the picture in order: top band, middle, bottom, then the corners and edges. For each *distinct thing* write one line: what it is and roughly where. A distinct thing is anything the person might want to move, delete, retype or replace on its own, or that would be ruined if the backdrop were replaced. Count lettering line by line (a two-line headline is two things; so is each line of a paragraph, a button label, a web address, small print). Small things count as much as big ones. You cannot know in advance what a picture contains, so there is no fixed list: write down what is actually there.
+
+**Pass B: one `elements` entry per line of your inventory.** Then check: go through the Pass A lines and confirm each one has an entry and that nothing was dropped because it felt minor. Whatever you do not list stays baked into the background, and vanishes if the person replaces the background. For a stylised word the box covers the whole word, not one letter. You decide what each thing is and what happens to it; the code only cuts, erases and measures.
 
 Write the inventory as an `elements` list. Coordinates are pixels of the picture as you see it; boxes are `[x0,y0,x1,y1]`; rough is fine, tight is better.
 
