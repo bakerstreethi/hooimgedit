@@ -108,6 +108,7 @@ def ensure_model(data_dir, download=True):
 
 
 _SESSIONS = {}
+GRABCUT_SIDE = 600      # longest side GrabCut works at
 
 
 def saliency(img_bgr, model_path):
@@ -239,9 +240,20 @@ def extract_subjects(img_bgr, subjects, prior=None, iters=6, paper=None):
             m = 48
             y0, y1, x0, x1 = max(0, ys.min()-m), min(h, ys.max()+m+1), max(0, xs.min()-m), min(w, xs.max()+m+1)
             crop = np.ascontiguousarray(labels[y0:y1, x0:x1])
-            cv2.grabCut(np.ascontiguousarray(img_bgr[y0:y1, x0:x1]), crop, None, np.zeros((1, 65)), np.zeros((1, 65)), iters, cv2.GC_INIT_WITH_MASK)
+            patch = np.ascontiguousarray(img_bgr[y0:y1, x0:x1])
+            cw, ch = x1-x0, y1-y0
+            k = min(1.0, GRABCUT_SIDE/max(cw, ch))          # work at a capped size, then scale the mask back: GrabCut cost grows with pixels
+            if k < 1.0:
+                small = cv2.resize(patch, (max(1, int(cw*k)), max(1, int(ch*k))), interpolation=cv2.INTER_AREA)
+                lab = cv2.resize(crop, (small.shape[1], small.shape[0]), interpolation=cv2.INTER_NEAREST)
+            else:
+                small, lab = patch, crop
+            cv2.grabCut(small, lab, None, np.zeros((1, 65)), np.zeros((1, 65)), iters, cv2.GC_INIT_WITH_MASK)
+            fg = np.where((lab == cv2.GC_FGD) | (lab == cv2.GC_PR_FGD), 255, 0).astype('uint8')
+            if k < 1.0:
+                fg = (cv2.resize(fg, (cw, ch), interpolation=cv2.INTER_LINEAR) > 127).astype('uint8')*255
             mask = np.zeros((h, w), np.uint8)
-            mask[y0:y1, x0:x1] = np.where((crop == cv2.GC_FGD) | (crop == cv2.GC_PR_FGD), 255, 0).astype('uint8')
+            mask[y0:y1, x0:x1] = fg
         except cv2.error:
             seeded = False
             rects.extend(clamp_box(s['box'], w, h) for s in subjects if s.get('mode') not in ('color', 'paper', 'rect') and clamp_box(s['box'], w, h) not in rects)
