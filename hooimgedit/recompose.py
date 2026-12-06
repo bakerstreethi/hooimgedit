@@ -884,13 +884,16 @@ def ocr_box(img_bgr, box):
     return re.sub(rf'(?<={cjk}) +(?={cjk})', '', text)
 
 
-def build_layers(source_path, manifest, data_dir, find_font):
+def build_layers(source_path, manifest, data_dir, find_font, lite=False):
     """Turn a manifest into an editable layer document instead of a finished PNG.
 
     texts  -> text layers you can retype in the browser (wording in the manifest is the CURRENT wording)
     photos -> photo frames you can drop a new picture on; stickers, tags and torn edges stay on top because
               `subjects` are cut out of each frame's mask
-    No model call happens here or while editing."""
+    No model call happens here or while editing.
+
+    lite=True builds only what the finished picture needs: the changed lines, the photo areas that got a new picture, and the
+    cut-outs that overlap those areas. Everything the person did not touch is left as the original pixels, so it is quick."""
     img = cv2.imread(str(source_path))
     if img is None:
         raise ManifestError('Cannot read the poster image')
@@ -899,6 +902,11 @@ def build_layers(source_path, manifest, data_dir, find_font):
     paper = sample_color(img, manifest['paper']) if manifest.get('paper') else np.array([235, 225, 205], 'float32')
     subjects = manifest.get('subjects') or []
     cutouts = manifest.get('cutouts') or []
+    if lite:
+        windows = [[int(v) for v in (min(p[0] for p in ph['polygon']), min(p[1] for p in ph['polygon']),
+                                     max(p[0] for p in ph['polygon']), max(p[1] for p in ph['polygon']))]
+                   for ph in manifest.get('photos') or [] if ph.get('image')]
+        cutouts = [c for c in cutouts if any(c['box'][0] < wb[2] and c['box'][2] > wb[0] and c['box'][1] < wb[3] and c['box'][3] > wb[1] for wb in windows)]
     warnings = ['Layers came from a host-model manifest; review before publishing.'] + [str(n) for n in manifest.get('notes') or []]
     paper_color = sample_color(img, manifest['paper']) if manifest.get('paper') else None
     prior = None
@@ -919,6 +927,8 @@ def build_layers(source_path, manifest, data_dir, find_font):
     layers, frames = [], []
     for index, item in enumerate(manifest.get('texts') or []):
         item = {**(manifest.get('textDefaults') or {}), **item}
+        if lite and not item.get('changed'):
+            continue
         box = clamp_box(item['box'], w, h)
         style_box = clamp_box(item['styleBox'], w, h) if item.get('styleBox') else box
         style = measure_text_style(img, style_box)
@@ -961,6 +971,8 @@ def build_layers(source_path, manifest, data_dir, find_font):
             'strokeWidth': float(stroke_width), 'drawRotate': float(item.get('rotate', 0))})
         layers[-1]['originalColor'] = layers[-1]['color']
     for index, item in enumerate(manifest.get('photos') or []):
+        if lite and not item.get('image'):
+            continue
         polygon = [[int(min(w-1, max(0, p[0]))), int(min(h-1, max(0, p[1])))] for p in item['polygon']]
         window = ellipse_mask(polygon, (h, w)) if item.get('shape') == 'ellipse' else photo_mask(img, polygon, paper, band=int(item.get('band', 14)))
         mask = cv2.bitwise_and(window, cv2.bitwise_not(keep))
@@ -990,6 +1002,8 @@ def build_layers(source_path, manifest, data_dir, find_font):
                 frame.update(source=_data_url(fitted[y0:y1, x0:x1]), changed=True)
         frames.append(frame)
     for index, (item, mask) in enumerate(zip(cutouts, cut_masks)):
+        if lite:
+            continue
         ys, xs = np.where(mask > 0)
         label = str(item.get('label') or 'object')
         if len(xs) == 0:
@@ -1010,16 +1024,28 @@ def build_layers(source_path, manifest, data_dir, find_font):
                        'patchMethod': 'telea-inpaint', 'changed': False, 'mask': 'cutout', 'origin': 'host-model-manifest', 'rotation': 0})
         if (x1-x0)*(y1-y0) > 0.15*w*h:
             warnings.append(f'"{label}" is large: the filled background behind it is approximate; check it after moving it')
-    if not (layers or frames):
+    if not (layers or frames or lite):
         raise ManifestError('Give texts, photos or cutouts (or an elements list)')
     photos_found = photo_regions(img)
     listed = np.zeros((h, w), np.uint8)
+    if lite:        # the inventory itself says what is listed; the frames above are only the changed ones
+        for entry in list(manifest.get('photos') or [])+list(manifest.get('cutouts') or []):
+            if entry.get('polygon'):
+                px = [int(p[0]) for p in entry['polygon']]
+                py = [int(p[1]) for p in entry['polygon']]
+                bx = (min(px), min(py), max(px), max(py))
+            else:
+                bx = tuple(int(v) for v in entry['box'])
+            listed[max(0, bx[1]):min(h, bx[3]), max(0, bx[0]):min(w, bx[2])] = 255
     for frame in frames:
         listed[frame['y']:frame['y']+frame['h'], frame['x']:frame['x']+frame['w']] = 255
     unlisted = unlisted_pictures(photos_found, listed)
     for box in unlisted:
         warnings.append(f'A picture-like area at {box} is not listed. It stays in the background and disappears if the background is replaced. '
                         'If the person may swap or move it, add it as an image or cutout and call again.')
+    if lite:
+        return {'schemaVersion': '0.5', 'width': w, 'height': h, 'source': _data_url(img), 'status': 'needs_review', 'warnings': warnings,
+                'layers': layers, 'imageFrames': frames, 'unlisted': unlisted, 'lite': True}
     document = {'schemaVersion': '0.5', 'width': w, 'height': h, 'source': _data_url(img), 'status': 'needs_review',
                 'warnings': warnings, 'layers': layers, 'imageFrames': frames, 'unlisted': unlisted,
                 'originalPalette': _palette(layers, img, photos=photos_found)}

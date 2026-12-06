@@ -23,6 +23,7 @@ import ipaddress
 import json
 import os
 import secrets
+import threading
 import socket
 import time
 import urllib.error
@@ -323,10 +324,34 @@ def _localize(path):
     return path
 
 
+def building_path(identifier):
+    service.doc_path(identifier)
+    return service.DATA/(identifier+'.building')
+
+
+def _build_editor(image, manifest, identifier):
+    """Full layers for the editor (every line, picture and cut-out): slower, so it runs after the finished picture was returned."""
+    try:
+        document = service.layers_poster(image, manifest)
+        _publish_document(identifier)
+    except Exception as error:       # leave a readable reason instead of a link that spins forever
+        building_path(identifier).write_text('failed: %s: %s' % (type(error).__name__, error))
+        return
+    building_path(identifier).unlink(missing_ok=True)
+
+
+def _publish_document(identifier):
+    pass
+
+
 def make_poster(upload_id, manifest, size, attachments):
-    """One pipeline: take the picture apart into layers once, then the finished PNG is those layers composed (the editor opens the same layers)."""
+    """One pipeline: take the picture apart into layers once, then the finished PNG is those layers composed (the editor opens the same layers).
+
+    The finished picture needs only the layers the person changed, so it is made first from those; the full editor layers
+    (every line, picture, cut-out) are built right after (in the background on the hosted service, which sets
+    HOOIMGEDIT_DEFER_EDITOR=1) and the editor link waits for them."""
     from PIL import Image
-    from .render import render_document
+    from hooimgedit.render import render_document
     image = upload_dir()/(upload_id+'.png')
     _localize(image)
     if not image.is_file():
@@ -341,17 +366,32 @@ def make_poster(upload_id, manifest, size, attachments):
     if background:
         spec = background if isinstance(background, dict) else {'path': background}
         manifest['background'] = dict(spec, path=pick_image(spec.get('path'), attachments))
-    document = service.layers_poster(image, manifest)
     out_id = secrets.token_hex(12)
     target = service.DATA/'exports'/(out_id+'.png')
     target.parent.mkdir(parents=True, exist_ok=True)
+    defer = os.environ.get('HOOIMGEDIT_DEFER_EDITOR') == '1'
+    identifier = service.poster_id(image, manifest)
     if any(manifest.get(k) for k in ('background', 'decor', 'outline')):
         service.recompose_poster(image, manifest, str(target))     # these change pixels beyond the layers: the older compositor writes them
+        document = None
     else:
+        document = service.layers_poster(image, manifest, lite=True, save=False)
         png, warnings = render_document(document)
         target.write_bytes(png)
         document.setdefault('warnings', []).extend(warnings)
-    return document, out_id, target
+    if defer and not service.doc_path(identifier).is_file():
+        building_path(identifier).write_text('building')
+        threading.Thread(target=_build_editor, args=(image, manifest, identifier), daemon=True).start()
+        from hooimgedit.recompose import normalize_manifest as _norm
+        counted = _norm(manifest)
+        full = {'id': identifier, 'layers': [], 'imageFrames': [], 'building': True,
+                'counts': [len(counted.get('texts') or []), len(counted.get('photos') or []), len(counted.get('cutouts') or [])],
+                'warnings': (document or {}).get('warnings') or [], 'unlisted': (document or {}).get('unlisted') or []}
+    else:
+        full = service.layers_poster(image, manifest)
+        if document is not None:
+            full['unlisted'] = document.get('unlisted') or full.get('unlisted')
+    return full, out_id, target
 
 
 def storage_hook(path):
@@ -420,11 +460,12 @@ def call_tool(name, args, base):
         link = f"{base}/e/{document['id']}?k={doc_key(document['id'])}"
         storage_hook(target)
         cutouts = sum(1 for f in document['imageFrames'] if f.get('kind') == 'cutout')
-        result = {'imageUrl': f"{base}/out/{out_id}.png?k={doc_key(out_id)}", 'editorUrl': link, 'documentId': document['id'], 'textLayers': len(document['layers']),
-                  'photoFrames': len(document['imageFrames']), 'cutoutLayers': cutouts,
+        building = bool(document.get('building'))
+        result = {'imageUrl': f"{base}/out/{out_id}.png?k={doc_key(out_id)}", 'editorUrl': link, 'documentId': document['id'], 'textLayers': document['counts'][0] if building else len(document['layers']),
+                  'photoFrames': document['counts'][1] if building else len(document['imageFrames']), 'cutoutLayers': document['counts'][2] if building else cutouts,
                   'warnings': document.get('warnings') or [], 'unlistedPictures': document.get('unlisted') or [],
-                  'next': 'Show imageUrl to the person as an image (that is the finished picture) and offer editorUrl for fine tuning: click text to retype it, drop pictures onto photo areas. Do not regenerate, crop or composite anything yourself.'}
-        if not document['layers']:
+                  'editorReady': not building, 'next': 'Show imageUrl to the person as an image (that is the finished picture) and offer editorUrl for fine tuning (it opens within a minute after the picture; if it says it is preparing, wait): click text to retype it, drop pictures onto photo areas. Do not regenerate, crop or composite anything yourself.'}
+        if not building and not document['layers']:
             result['note'] = ('No text layers were made. If the poster has lettering you did not list, anything unlisted stays in the background '
                               'and disappears when the person replaces it; add it and call again. If the poster has no lettering, ignore this.')
         return result
@@ -513,6 +554,9 @@ def make_handler(base_url):
                         return self.send(403, {'error': 'Invalid editor session'})
                     if not service.doc_path(doc_id).is_file() and pending_path(doc_id).is_file():
                         return self.send(200, {'pending': True})
+                    if not service.doc_path(doc_id).is_file() and building_path(doc_id).is_file():
+                        note = building_path(doc_id).read_text()
+                        return self.send(200, {'building': True} if note == 'building' else {'failed': note})
                     return self.send(200, service.read_doc(doc_id))
                 file = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css'}.get(route)
                 if not file:

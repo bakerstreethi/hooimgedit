@@ -412,3 +412,28 @@ class ToolListTest(unittest.TestCase):
         names = [t['name'] for t in remote.TOOLS]
         self.assertEqual(names, ['create_upload', 'edit_poster'])
 
+
+
+class DeferredEditorTest(unittest.TestCase):
+    """The hosted service returns the finished picture first and builds the full editor layers right after."""
+
+    def test_picture_first_editor_after(self):
+        import os, time
+        os.environ['HOOIMGEDIT_DEFER_EDITOR'] = '1'
+        try:
+            upload_id = remote.store_image(poster_bytes())
+            manifest = {'elements': [{'label': 'old', 'action': 'text', 'box': [30, 290, 200, 345], 'text': 'NEW', 'changed': True},
+                                     {'label': 'sky', 'action': 'cutout', 'box': [20, 40, 280, 200]}]}
+            result = remote.call_tool('edit_poster', {'uploadId': upload_id, 'manifest': manifest}, 'http://x')
+            self.assertIn('/out/', result['imageUrl'])
+            self.assertEqual((result['textLayers'], result['cutoutLayers']), (1, 1))      # counted from the inventory while the layers are built
+            doc_id = result['documentId']
+            for _ in range(100):
+                if service.doc_path(doc_id).is_file():
+                    break
+                time.sleep(0.1)
+            document = service.read_doc(doc_id)
+            self.assertEqual(len(document['layers']), 1)
+            self.assertTrue(any(f.get('kind') == 'cutout' for f in document['imageFrames']))      # the editor has every layer, not only the changed ones
+        finally:
+            os.environ.pop('HOOIMGEDIT_DEFER_EDITOR', None)

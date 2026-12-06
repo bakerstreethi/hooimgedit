@@ -278,23 +278,38 @@ def edit_poster(path=None, doc_id=None, edits=(), images=(), output=None, overwr
             'changed': report['changed'], 'warnings': report['warnings']+exported['warnings']}
 
 
-def layers_poster(path, manifest):
-    """Same manifest as recompose_poster, but written as an editable layer document for the browser editor."""
+def poster_id(path, manifest):
+    """The editor document id for this picture and inventory: the same inventory on the same picture is the same editor."""
+    from .recompose import normalize_manifest
+    source = Path(path).expanduser().resolve()
+    return hashlib.sha256((_file_digest(source)+json.dumps(normalize_manifest(manifest), sort_keys=True)).encode()).hexdigest()[:24]
+
+
+def _file_digest(source):
+    return hashlib.sha256(source.read_bytes()).hexdigest()
+
+
+def layers_poster(path, manifest, lite=False, save=True):
+    """Same manifest as recompose_poster, but written as an editable layer document for the browser editor.
+
+    lite=True builds only what the finished picture needs (changed lines, photos with a new picture) and is not saved."""
     from .recompose import build_layers, normalize_manifest
     from .render import find_font
     manifest = normalize_manifest(manifest)
     source = Path(path).expanduser().resolve()
     if not source.is_file() or source.stat().st_size > 12000000:
         raise ValueError('Poster must be an existing image under 12 MB')
-    document = build_layers(source, manifest, DATA, find_font)
-    identifier = hashlib.sha256((document['source']+json.dumps(manifest, sort_keys=True)).encode()).hexdigest()[:24]
+    document = build_layers(source, manifest, DATA, find_font, lite=lite)
+    identifier = poster_id(source, manifest)
     for layer in document['layers']:
         layer['originalColor'] = layer['color']
+    by_id = {layer['id']: layer for layer in document['layers']}
     for index, item in enumerate(manifest.get('texts') or []):   # a line the caller marks changed opens already retyped
-        if isinstance(item, dict) and item.get('changed') and index < len(document['layers']) and document['layers'][index]['id'] == f't{index}':
-            document['layers'][index]['changed'] = True
+        if isinstance(item, dict) and item.get('changed') and f't{index}' in by_id:
+            by_id[f't{index}']['changed'] = True
     document.update(id=identifier, revision=1, updatedAt=time.time())
-    write_json(doc_path(identifier), document)
+    if save and not lite:
+        write_json(doc_path(identifier), document)
     return document
 
 
