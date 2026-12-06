@@ -205,10 +205,15 @@ def extract_subjects(img_bgr, subjects, prior=None, iters=6, paper=None):
         x0, y0, x1, y1 = box
         region = np.zeros((h, w), bool)
         region[y0:y1, x0:x1] = True
-        labels[region] = cv2.GC_PR_BGD
-        labels[region & (prior > 0.35)] = cv2.GC_PR_FGD
-        labels[region & (hull > 0)] = cv2.GC_PR_FGD
-        labels[cv2.erode(((prior > 0.85) & region).astype('uint8'), np.ones((25, 25), np.uint8)) > 0] = cv2.GC_FGD
+        local = np.full((h, w), cv2.GC_BGD, np.uint8)
+        local[region] = cv2.GC_PR_BGD
+        local[region & (prior > 0.35)] = cv2.GC_PR_FGD
+        local[region & (hull > 0)] = cv2.GC_PR_FGD
+        local[cv2.erode(((prior > 0.85) & region).astype('uint8'), np.ones((25, 25), np.uint8)) > 0] = cv2.GC_FGD
+        if not ((local == cv2.GC_PR_FGD) | (local == cv2.GC_FGD))[region].any():
+            rects.append(box)          # the model sees nothing here (flat lettering, a logo): GrabCut would have no foreground sample and abort the whole call
+            continue
+        labels[region] = local[region]
         seeded = True
     for subject in subjects:
         for hole in subject.get('exclude') or []:
@@ -216,13 +221,25 @@ def extract_subjects(img_bgr, subjects, prior=None, iters=6, paper=None):
             labels[ey0:ey1, ex0:ex1] = cv2.GC_BGD     # the host AI saw a leftover of the old background here
     mask = np.zeros((h, w), np.uint8)
     if seeded:
-        cv2.setRNGSeed(1)
-        cv2.grabCut(img_bgr, labels, None, np.zeros((1, 65)), np.zeros((1, 65)), iters, cv2.GC_INIT_WITH_MASK)
-        mask = np.where((labels == cv2.GC_FGD) | (labels == cv2.GC_PR_FGD), 255, 0).astype('uint8')
+        try:
+            cv2.setRNGSeed(1)
+            cv2.grabCut(img_bgr, labels, None, np.zeros((1, 65)), np.zeros((1, 65)), iters, cv2.GC_INIT_WITH_MASK)
+            mask = np.where((labels == cv2.GC_FGD) | (labels == cv2.GC_PR_FGD), 255, 0).astype('uint8')
+        except cv2.error:
+            seeded = False
+            rects.extend(clamp_box(s['box'], w, h) for s in subjects if s.get('mode') not in ('color', 'paper', 'rect') and clamp_box(s['box'], w, h) not in rects)
+    def safe(fn, *args):
+        try:
+            return fn(*args)
+        except cv2.error:
+            out = np.zeros((h, w), np.uint8)
+            x0, y0, x1, y1 = args[1]
+            out[y0:y1, x0:x1] = 255          # last resort: the box itself, never a failed call
+            return out
     for box in rects:
-        mask = cv2.bitwise_or(mask, rect_cut(img_bgr, box, iters))
+        mask = cv2.bitwise_or(mask, safe(rect_cut, img_bgr, box, iters))
     for box in colors:
-        mask = cv2.bitwise_or(mask, color_cut(img_bgr, box, iters))
+        mask = cv2.bitwise_or(mask, safe(color_cut, img_bgr, box, iters))
     for box in papers:
         mask = cv2.bitwise_or(mask, paper_cut(img_bgr, box, np.array([235, 225, 205], 'float32') if paper is None else paper))
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))

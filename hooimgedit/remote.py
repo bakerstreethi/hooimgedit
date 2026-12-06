@@ -311,11 +311,25 @@ def call_tool(name, args, base):
                             'Otherwise they open editorUrl and pick the same poster file once.'}
         if not isinstance(upload_id, str) or not upload_id.isalnum() or len(upload_id) != 24:
             raise ValueError('uploadId is not valid')
-        document = build_document(upload_id, manifest, size)
+        try:
+            document = build_document(upload_id, manifest, size)
+        except ValueError:
+            raise
+        except Exception as error:      # never a bare "Internal error": say what failed, and do not let the host simplify its way past it
+            raise ValueError(f'The layers could not be built ({type(error).__name__}: {error}). Do NOT remove cutouts, text or polygons '
+                             'to get past this: a simplified manifest is a failed result. Tell the person what failed, or retry once with only the '
+                             'failing element changed (e.g. mode "rect" for a cutout).')
         link = f"{base}/e/{document['id']}?k={doc_key(document['id'])}"
-        return {'editorUrl': link, 'documentId': document['id'], 'textLayers': len(document['layers']),
-                'photoFrames': len(document['imageFrames']),
-                'next': 'Give editorUrl to the person. Click text to retype it; drop or paste pictures onto photo areas.'}
+        cutouts = sum(1 for f in document['imageFrames'] if f.get('kind') == 'cutout')
+        result = {'editorUrl': link, 'documentId': document['id'], 'textLayers': len(document['layers']),
+                  'photoFrames': len(document['imageFrames']), 'cutoutLayers': cutouts,
+                  'warnings': document.get('warnings') or [],
+                  'next': 'Give editorUrl to the person. Click text to retype it; drop or paste pictures onto photo areas.'}
+        if not document['layers'] and not cutouts:
+            result['check'] = ('INCOMPLETE? Only photo rectangles came back: no text layers and no cut-outs. If the poster has lettering, '
+                               'people, objects or a logo, list each of them in elements (text / cutout) and call again before handing over the link. '
+                               'Things you leave out stay in the background and vanish when the person replaces it.')
+        return result
     raise ValueError('Unknown tool')
 
 

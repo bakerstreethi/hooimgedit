@@ -356,3 +356,15 @@ class KeepWithBoxTest(unittest.TestCase):
         out = normalize_manifest({'elements': [{'label': 'doodle', 'action': 'keep', 'box': [1, 1, 20, 20]},
                                                {'label': 'plan note', 'action': 'keep'}]})
         self.assertEqual([c['label'] for c in out['cutouts']], ['doodle'])
+
+
+class NoForegroundSeedTest(unittest.TestCase):
+    def test_box_the_model_sees_nothing_in_does_not_abort(self):
+        import numpy as np
+        from hooimgedit.recompose import extract_subjects
+        img = np.full((300, 400, 3), 200, np.uint8)
+        img[100:200, 100:300] = (40, 90, 40)
+        prior = np.zeros((300, 400), np.float32)
+        prior[10:60, 10:60] = 1.0                      # the model only finds something elsewhere
+        mask = extract_subjects(img, [{'box': [100, 100, 300, 200], 'mode': 'auto'}], prior)
+        self.assertEqual(mask.shape, (300, 400))
