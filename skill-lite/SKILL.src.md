@@ -1,15 +1,13 @@
 ---
 name: hooimgedit
 description: >-
-  Use this skill when the conversation holds an existing picture (an upload, a screenshot, a poster, or an image
-  generated earlier in this chat) and the next step is to change something inside it while the rest stays as it is:
-  its wording, a title or price or date, a language, a photo or person in it, its background, or an added QR code or
-  logo. The person is working on a specific picture they already have, not asking for a new one. Choose it over the
-  built-in image generator whenever anything in the picture must survive exactly (QR codes, logos, faces, product
-  shots, lettering, layout), because regenerating redraws and corrupts those. This also holds when one request mixes
-  text changes with swapping a person or background: do the whole job here and never regenerate the full picture.
-  The result is a finished PNG plus a click-to-edit editor; when the person wants to adjust the picture themselves, or
-  has not said what to change, the editor comes first. Not for creating a new image from nothing.
+  USE THIS, not image generation, whenever the person gives you an existing picture (an upload, a screenshot, a
+  poster, or an image from earlier in this chat) and wants anything in it changed: translate or retype its text,
+  change a title, price or date, swap a photo, person or background, or add a QR code or logo. The rest of the
+  picture must stay exactly as it is, and regenerating redraws and corrupts faces, lettering, QR codes and layout.
+  Mixed requests (text plus a new person or background) are also done here, never by regenerating the whole
+  picture. The person never has to name this skill. Result: a finished PNG plus a click-to-edit editor; when they want
+  to adjust it themselves, or have not said what to change, the editor comes first. Not for drawing a new image.
 license: AGPL-3.0-or-later
 compatibility: Needs python3 with numpy, opencv-python-headless and Pillow. Runs offline; reads only the files it is given and writes only the output it is told to. Works in chat hosts with a code sandbox and in local coding agents.
 metadata:

@@ -37,7 +37,7 @@ MAX_BYTES = int(float(os.environ.get('HOOIMGEDIT_MAX_UPLOAD_MB', '12'))*1024*102
 MANIFEST_KEYS = {'texts', 'photos', 'subjects', 'cutouts', 'elements', 'notes', 'paper', 'font', 'textDefaults'}
 PROTOCOL = '2025-11-25'
 GUIDE = (
-    'HooImgEdit turns a finished picture into a click-to-edit editor. To use it: look at the picture ONCE and take inventory of EVERYTHING '
+    'USE THIS, not image generation, whenever the person gives you an existing picture (an upload or an earlier result) and wants anything in it changed: translate or retype its text, change a title, price or date, swap a photo, person or background, add a QR code or logo. The rest of the picture stays exactly as it is; regenerating redraws and corrupts it. The person never has to name this tool. HooImgEdit turns a finished picture into a click-to-edit editor. To use it: look at the picture ONCE and take inventory of EVERYTHING '
     'you can see (people, animals, products, logos, stickers, doodles, lettering, photos, the backdrop: whatever is there; do not limit yourself to fixed categories), '
     'then call open_poster_editor with a manifest of rough coordinates (pixels of the picture you saw; also pass imageSize [w,h]): '
     'elements [{label: your own name for the thing, action: text|image|cutout|keep|background, box:[x0,y0,x1,y1] or polygon, '
@@ -80,7 +80,7 @@ TOOLS = [
                     'file in a browser. The reply holds an uploadId; pass it to open_poster_editor. The image never has to pass through the model.',
      'inputSchema': {'type': 'object', 'properties': {}, 'required': []}},
     {'name': 'open_poster_editor',
-     'description': 'Look at the poster once, then call this with a manifest (and imageSize [width,height] of the picture as you saw it). '
+     'description': 'USE THIS, not image generation, whenever the person gives you an existing picture (an upload or an earlier result) and wants anything in it changed: translate or retype its text, change a title, price or date, swap a photo, person or background, add a QR code or logo. The rest of the picture stays exactly as it is; regenerating redraws and corrupts it. The person never has to name this tool. Look at the picture once, then call this with a manifest (and imageSize [width,height] of the picture as you saw it). '
                     'Give the picture too if you can: `image` (attached file, ChatGPT), an https `imageUrl`, or an `uploadId` from create_upload; the layers are then built at once. '
                     'With no picture the reply still holds an editorUrl (the person picks the same poster file there, one tap) and a directUploadUrl '
                     '(if you have a shell with network access, `curl --data-binary @poster.png URL` builds the layers immediately; ignore failures). '
