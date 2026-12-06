@@ -398,6 +398,9 @@ def make_poster(upload_id, manifest, size, attachments):
         full = {'id': identifier, 'layers': [], 'imageFrames': [], 'building': True,
                 'counts': [len(counted.get('texts') or []), len(counted.get('photos') or []), len(counted.get('cutouts') or [])],
                 'warnings': (document or {}).get('warnings') or [], 'unlisted': (document or {}).get('unlisted') or []}
+    elif document is not None and service.doc_path(identifier).is_file():      # editor layers of this poster+manifest already exist: reuse
+        full = json.loads(service.doc_path(identifier).read_text())
+        full['unlisted'] = document.get('unlisted') or full.get('unlisted')
     else:
         full = service.layers_poster(image, manifest)
         if document is not None:
