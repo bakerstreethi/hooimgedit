@@ -319,9 +319,8 @@ def build_png(upload_id, manifest, size, attachments):
     with Image.open(image) as picture:
         actual = list(picture.size)
     manifest = scale_manifest(manifest, size, actual)
-    for photo in manifest.get('photos') or []:
-        if not photo.get('image'):
-            raise ValueError('Every photos entry needs image: "attachment:1" (a picture to put there)')
+    manifest['photos'] = [p for p in manifest.get('photos') or [] if p.get('image')]      # an area listed with no new picture is inventory: it stays as it is
+    for photo in manifest['photos']:
         if not (isinstance(photo['image'], dict) and photo['image'].get('crop')):     # {"crop": polygon} = reuse an area of the poster itself
             photo['image'] = pick_image(photo['image'], attachments)
     background = manifest.get('background')
