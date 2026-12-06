@@ -381,23 +381,39 @@ def measure_text_style(img_bgr, box, ring=6):
     text = cv2.morphologyEx(text, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
     if text.sum() == 0:
         raise ManifestError('No lettering found in the text box; give a tighter box around the old text')
-    interior = cv2.erode(text, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
-    if (interior > 0).sum() > 200:
-        pixels = img_bgr[interior > 0]
-    else:   # thin lettering has no interior; anti-aliased edge pixels would wash the colour out, so take the strongest 30%
-        strongest = distance >= np.percentile(distance[text > 0], 70)
-        pixels = img_bgr[(text > 0) & strongest]
+    # The fill is the colour along the middle of the strokes (the ridge of the distance transform): for thin dark lettering that is the ink core,
+    # for outlined lettering it is the fill inside the outline; edge halos and anti-aliasing sit outside the ridge.
+    depth = cv2.distanceTransform((text > 0).astype('uint8'), cv2.DIST_L2, 3)
+    ridge = (depth >= max(1.0, 0.55*np.percentile(depth[text > 0], 95))) & (text > 0)
+    extreme = (text > 0) & (distance >= np.percentile(distance[text > 0], 92))
+    if ridge.sum() < 20:
+        ridge = extreme
+    middle, ink = np.median(img_bgr[ridge], axis=0), np.median(img_bgr[extreme], axis=0)
+    to_lab = lambda c: cv2.cvtColor(np.uint8([[c]]), cv2.COLOR_BGR2LAB).astype('float32')[0, 0]
+    m_lab, i_lab = to_lab(middle), to_lab(ink)
+    line = back_lab-i_lab
+    t = float(np.clip(np.dot(m_lab-i_lab, line)/(np.dot(line, line)+1e-6), 0, 1))
+    # thin lettering: the middle of the strokes is only a blur of ink and backdrop, so the strongest pixels are the ink;
+    # outlined lettering: the middle is a colour of its own (the fill inside the outline) and wins
+    pixels = img_bgr[extreme] if np.linalg.norm(m_lab-(i_lab+t*line)) < 18 else img_bgr[ridge]
     fill = np.median(pixels, axis=0)
     fill_lab = cv2.cvtColor(np.uint8([[fill]]), cv2.COLOR_BGR2LAB).astype('float32')[0, 0]
     is_fill = (np.linalg.norm(lab-fill_lab, axis=2) < 30) & (text > 0)
     rim = (text > 0) & ~is_fill
-    stroke_pixels = img_bgr[rim]
-    if len(stroke_pixels) > 200:
-        sample = stroke_pixels[::max(1, len(stroke_pixels)//4000)].astype('float32')
-        _, label, centers = cv2.kmeans(sample, 2, None, (cv2.TERM_CRITERIA_EPS+cv2.TERM_CRITERIA_MAX_ITER, 20, 0.5), 3, cv2.KMEANS_PP_CENTERS)
-        stroke = centers[np.bincount(label.ravel()).argmax()]      # the dominant rim colour, not a blend of fill and backdrop
+    # A real outline is a colour that is NOT on the line between the ink and the backdrop (those are just anti-aliased edge pixels).
+    edge = back_lab-fill_lab
+    rim_lab = lab[rim]
+    stroke = fill*0.25
+    if len(rim_lab) > 50:
+        t = np.clip((rim_lab-fill_lab)@edge/(edge@edge+1e-6), 0, 1)[:, None]
+        off_line = np.linalg.norm(rim_lab-(fill_lab+t*edge), axis=1) > 18
+        if off_line.sum() >= 0.12*len(rim_lab) and off_line.sum() > 30:
+            stroke = np.median(img_bgr[rim][off_line], axis=0)
+            rim = rim & np.isin(np.arange(rim.size).reshape(rim.shape), np.flatnonzero(rim.ravel())[off_line])
+        else:
+            rim = np.zeros_like(rim)
     else:
-        stroke = fill*0.25
+        rim = np.zeros_like(rim)
     contours, _ = cv2.findContours(is_fill.astype('uint8'), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     perimeter = sum(cv2.arcLength(c, True) for c in contours) or 1.0
     width = float(np.clip(rim.sum()/perimeter, 0, 24))
@@ -661,13 +677,14 @@ def recompose(source_path, manifest, data_dir, find_font):
     h, w = img.shape[:2]
     warnings, report = [], {'subjects': [], 'texts': []}
     manifest = normalize_manifest(manifest)
-    subjects = (manifest.get('subjects') or []) + [{'box': c['box'], 'mode': c.get('mode', 'auto')} for c in manifest.get('cutouts') or []]
+    background = manifest.get('background')
+    # `cutouts` are the inventory of things that exist; they only matter here when the backdrop is replaced (then they are the things kept on top)
+    subjects = (manifest.get('subjects') or []) + ([{'box': c['box'], 'mode': c.get('mode', 'auto')} for c in manifest.get('cutouts') or []] if background else [])
     texts = manifest.get('texts') or []
     if any(item.get('changed') for item in texts):
         texts = [item for item in texts if item.get('changed')]    # lines the person did not change keep their real pixels
     decor = manifest.get('decor') or []
-    photos = manifest.get('photos') or []
-    background = manifest.get('background')
+    photos = [p for p in manifest.get('photos') or [] if p.get('image')]      # an area listed with no new picture stays as it is
     if not (subjects or texts or background or photos):
         raise ManifestError('Give at least one of: subjects, texts, photos, background')
     if background and not subjects:

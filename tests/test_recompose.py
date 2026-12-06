@@ -12,8 +12,10 @@ from hooimgedit import recompose, service
 def poster():
     img = np.full((300, 240, 3), (200, 190, 180), np.uint8)
     cv2.circle(img, (120, 210), 45, (40, 60, 160), -1)            # "subject"
-    cv2.putText(img, 'HI', (40, 80), cv2.FONT_HERSHEY_DUPLEX, 2.6, (20, 20, 20), 12, cv2.LINE_AA)   # stroke
-    cv2.putText(img, 'HI', (40, 80), cv2.FONT_HERSHEY_DUPLEX, 2.6, (60, 210, 240), 4, cv2.LINE_AA)  # fill
+    letters = np.zeros(img.shape[:2], np.uint8)
+    cv2.putText(letters, 'HI', (40, 80), cv2.FONT_HERSHEY_DUPLEX, 2.6, 255, 6, cv2.LINE_8)
+    img[cv2.dilate(letters, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))) > 0] = (20, 20, 20)   # stroke
+    img[letters > 0] = (60, 210, 240)                                                                    # fill
     return img
 
 
