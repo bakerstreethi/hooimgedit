@@ -107,11 +107,16 @@ def ensure_model(data_dir, download=True):
     return path
 
 
+_SESSIONS = {}
+
+
 def saliency(img_bgr, model_path):
     """Soft 0..1 map of salient things; coarse, used only as a prior for GrabCut."""
     import onnxruntime as ort
     h, w = img_bgr.shape[:2]
-    session = ort.InferenceSession(str(model_path), providers=['CPUExecutionProvider'])
+    session = _SESSIONS.get(str(model_path))
+    if session is None:
+        session = _SESSIONS[str(model_path)] = ort.InferenceSession(str(model_path), providers=['CPUExecutionProvider'])
     x = cv2.cvtColor(cv2.resize(img_bgr, (320, 320), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB).astype('float32')/255
     x = ((x-[0.485, 0.456, 0.406])/[0.229, 0.224, 0.225]).transpose(2, 0, 1)[None].astype('float32')
     out = session.run(None, {session.get_inputs()[0].name: x})[0][0, 0]
@@ -230,8 +235,13 @@ def extract_subjects(img_bgr, subjects, prior=None, iters=6, paper=None):
     if seeded:
         try:
             cv2.setRNGSeed(1)
-            cv2.grabCut(img_bgr, labels, None, np.zeros((1, 65)), np.zeros((1, 65)), iters, cv2.GC_INIT_WITH_MASK)
-            mask = np.where((labels == cv2.GC_FGD) | (labels == cv2.GC_PR_FGD), 255, 0).astype('uint8')
+            ys, xs = np.nonzero(labels != cv2.GC_BGD)     # run GrabCut only around the boxes: same result, a fraction of the time on a big poster
+            m = 48
+            y0, y1, x0, x1 = max(0, ys.min()-m), min(h, ys.max()+m+1), max(0, xs.min()-m), min(w, xs.max()+m+1)
+            crop = np.ascontiguousarray(labels[y0:y1, x0:x1])
+            cv2.grabCut(np.ascontiguousarray(img_bgr[y0:y1, x0:x1]), crop, None, np.zeros((1, 65)), np.zeros((1, 65)), iters, cv2.GC_INIT_WITH_MASK)
+            mask = np.zeros((h, w), np.uint8)
+            mask[y0:y1, x0:x1] = np.where((crop == cv2.GC_FGD) | (crop == cv2.GC_PR_FGD), 255, 0).astype('uint8')
         except cv2.error:
             seeded = False
             rects.extend(clamp_box(s['box'], w, h) for s in subjects if s.get('mode') not in ('color', 'paper', 'rect') and clamp_box(s['box'], w, h) not in rects)
