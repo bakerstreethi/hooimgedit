@@ -179,3 +179,22 @@ class StandaloneTest(unittest.TestCase):
         self.assertIn('window.__HOO_DOC=null', page)
         self.assertNotIn('127.0.0.1', page)          # no local server needed
         self.assertIn('window.__HOO_DOC={', standalone_html({'id': 'x', 'width': 1, 'height': 1, 'layers': [], 'source': 'data:,'}))
+
+
+class SaliencyMemoryGuard(unittest.TestCase):
+    def test_small_server_skips_the_model(self):
+        import os
+        from hooimgedit import recompose
+        old = os.environ.get('HOOIMGEDIT_SALIENCY')
+        try:
+            os.environ['HOOIMGEDIT_SALIENCY'] = 'off'
+            self.assertFalse(recompose.saliency_allowed())
+            with self.assertRaises(MemoryError):
+                recompose.saliency(np.zeros((32, 32, 3), np.uint8), 'unused.onnx')
+            os.environ['HOOIMGEDIT_SALIENCY'] = 'on'
+            self.assertTrue(recompose.saliency_allowed())
+        finally:
+            if old is None:
+                os.environ.pop('HOOIMGEDIT_SALIENCY', None)
+            else:
+                os.environ['HOOIMGEDIT_SALIENCY'] = old

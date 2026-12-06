@@ -8,6 +8,7 @@ this module turns that into pixels with no further model calls:
   background-> optional replacement image, cover-fitted behind the subjects
 """
 import base64
+import os
 import hashlib
 import io
 from pathlib import Path
@@ -104,13 +105,47 @@ _SESSIONS = {}
 GRABCUT_SIDE = 600      # longest side GrabCut works at
 
 
+SALIENCY_NEEDS_MB = 900      # measured: one run peaks at about 520 MB, and the server needs room beside it
+
+
+def memory_limit_mb():
+    """The container's memory limit in MB, or None when it has none (or cannot be read)."""
+    for path in ('/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes'):
+        try:
+            raw = Path(path).read_text().strip()
+        except OSError:
+            continue
+        if raw.isdigit() and int(raw) < 1 << 50:
+            return int(raw)//(1 << 20)
+    return None
+
+
+def saliency_allowed():
+    """The cut-out model needs about half a GB while it runs. On a small server (512 MB) it would get the whole service killed
+    (a 502 for everyone), so there the cut-out falls back to the box only. HOOIMGEDIT_SALIENCY=on|off overrides."""
+    setting = os.environ.get('HOOIMGEDIT_SALIENCY', '').lower()
+    if setting in ('on', '1', 'true'):
+        return True
+    if setting in ('off', '0', 'false'):
+        return False
+    limit = memory_limit_mb()
+    return limit is None or limit >= SALIENCY_NEEDS_MB
+
+
 def saliency(img_bgr, model_path):
     """Soft 0..1 map of salient things; coarse, used only as a prior for GrabCut."""
     import onnxruntime as ort
     h, w = img_bgr.shape[:2]
+    if not saliency_allowed():
+        raise MemoryError(f'this server has {memory_limit_mb()} MB of memory and the cut-out model needs about 0.5 GB while it runs; '
+                          'set HOOIMGEDIT_SALIENCY=on to force it, or use a 1 GB+ server')
     session = _SESSIONS.get(str(model_path))
     if session is None:
-        session = _SESSIONS[str(model_path)] = ort.InferenceSession(str(model_path), providers=['CPUExecutionProvider'])
+        options = ort.SessionOptions()
+        options.enable_cpu_mem_arena = False
+        options.enable_mem_pattern = False
+        options.intra_op_num_threads = 1
+        session = _SESSIONS[str(model_path)] = ort.InferenceSession(str(model_path), sess_options=options, providers=['CPUExecutionProvider'])
     x = cv2.cvtColor(cv2.resize(img_bgr, (320, 320), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB).astype('float32')/255
     x = ((x-[0.485, 0.456, 0.406])/[0.229, 0.224, 0.225]).transpose(2, 0, 1)[None].astype('float32')
     out = session.run(None, {session.get_inputs()[0].name: x})[0][0, 0]

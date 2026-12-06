@@ -105,6 +105,12 @@ How to decide whether something gets its own line: would the person want to rety
 
 **Pass B: one `elements` entry per line of the inventory** (fields below). Then check: the number of entries equals the number of inventory lines, so nothing was dropped because it looked minor. Include a thing's own outline in its box (a sticker's white edge, a drop shadow), or a rim of it stays behind. A stylised word gets one box around the whole word, not one letter.
 
+**Pass C, only if you have a shell and the picture file: check the boxes before calling the tool.** Draw each box or polygon on a copy of the picture (Pillow `ImageDraw`, one colour per kind), look at it once, and move any box that cuts a letter, misses a sticker's edge or covers a neighbour. A box that is 10 px off costs a ghost letter or a rim of old pixels; a minute here saves a rerun. Skip this when you cannot run code: rough boxes are still accepted.
+
+**Leave untouched what was not asked about.** Lines the person did not change are `keep` (or `text` without `changed`): their real pixels stay. Only the things named in the request are redrawn. If only the background changes, nothing else moves.
+
+**Reordering or reusing the poster's own pictures** needs no new files: give each picture slot `"image": {"crop": [four corners of the picture to copy from]}`.
+
 If the tool returns a warning or error for one element, keep every other element and change only that one (for example `"mode": "rect"` for a cutout the model cannot see). A manifest simplified to get past an error is a failed result: say what failed instead of handing it over.
 
 Write the inventory as an `elements` list. Coordinates are pixels of the picture as you see it; boxes are `[x0,y0,x1,y1]`; rough is fine, tight is better.
