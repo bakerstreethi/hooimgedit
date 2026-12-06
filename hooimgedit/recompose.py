@@ -654,17 +654,24 @@ def build_layers(source_path, manifest, data_dir, find_font):
     manifest = normalize_manifest(manifest)
     paper = sample_color(img, manifest['paper']) if manifest.get('paper') else np.array([235, 225, 205], 'float32')
     subjects = manifest.get('subjects') or []
+    cutouts = manifest.get('cutouts') or []
+    warnings = ['Layers came from a host-model manifest; review before publishing.'] + [str(n) for n in manifest.get('notes') or []]
+    paper_color = sample_color(img, manifest['paper']) if manifest.get('paper') else None
+    prior = None
+    if any(s.get('mode', 'auto') not in ('rect', 'color', 'paper') for s in subjects + cutouts):
+        try:
+            prior = saliency(img, ensure_model(data_dir))      # same model and GrabCut refinement the PNG route uses
+        except Exception as error:
+            warnings.append(f'Saliency model unavailable ({type(error).__name__}); cut-outs use the box only and edges will be rougher')
     keep = np.zeros((h, w), np.uint8)
     if subjects:
-        keep = extract_subjects(img, subjects, None, paper=sample_color(img, manifest['paper']) if manifest.get('paper') else None)
-    cutouts = manifest.get('cutouts') or []
+        keep = extract_subjects(img, subjects, prior, paper=paper_color)
     cut_masks = []
     for item in cutouts:
-        spec = {'box': item['box'], 'mode': item.get('mode', 'rect'), 'exclude': item.get('exclude')}
-        mask = extract_subjects(img, [spec], None, paper=sample_color(img, manifest['paper']) if manifest.get('paper') else None)
+        spec = {'box': item['box'], 'mode': item.get('mode', 'auto'), 'exclude': item.get('exclude')}
+        mask = extract_subjects(img, [spec], prior, paper=paper_color)
         cut_masks.append(mask)
         keep = cv2.bitwise_or(keep, mask)       # photo areas never swallow a cut-out thing
-    warnings = ['Layers came from a host-model manifest; review before publishing.'] + [str(n) for n in manifest.get('notes') or []]
     layers, frames = [], []
     for index, item in enumerate(manifest.get('texts') or []):
         item = {**(manifest.get('textDefaults') or {}), **item}
