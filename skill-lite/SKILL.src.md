@@ -113,6 +113,8 @@ Write the inventory as an `elements` list. Coordinates are pixels of the picture
 | `keep` | Leave exactly as it is | nothing |
 | `background` | The rest of the picture | nothing |
 
+**The editor gets the whole inventory every time, even when the request is one small change.** A person who asked only for a title change still expects to move the people or swap the photo afterwards, so list every text line, every photo area and every person, animal or object that sits in front of something (a person with a white sticker outline is ONE cutout whose box includes the outline). The PNG is not affected: only lines marked `"changed": true` are redrawn, everything else keeps its real pixels. An editor that opens with a single layer means the inventory was skipped.
+
 List `keep` and `background` too: the list is the plan for the whole picture, and the person sees it. Use a cutout for anything that sits in front of something the person may change (a sticker on a photo, people on a backdrop); a `cutout` stays on top when the photo or backdrop is replaced.
 
 The older groups still work and can be mixed in: `texts`, `photos`, `subjects` (see below).

@@ -85,7 +85,7 @@ TOOLS = [
                     'With no picture the reply still holds an editorUrl (the person picks the same poster file there, one tap) and a directUploadUrl '
                     '(if you have a shell with network access, `curl --data-binary @poster.png URL` builds the layers immediately; ignore failures). '
                     'Manifest: '
-                    'elements: a list covering EVERYTHING you see, each {label: your own name for it, action: text|image|cutout|keep|background, box or polygon, ...}. '
+                    'elements: a list covering EVERYTHING you see, every time, even when only one line is to change (the editor must open with all text lines, photo areas and people/objects as separate layers; a single-layer editor is a failure), each {label: your own name for it, action: text|image|cutout|keep|background, box or polygon, ...}. '
                     'text {box, text: wording as it is now, align?, rotate?, fill?, font?, stylised?: true for hand-drawn/outlined lettering}; image {polygon or box} = a picture area to replace; '
                     'cutout {box} = a thing (person, animal, tree, sticker, ...) lifted out as its own movable layer, its spot filled from the surroundings; keep and background need no box. '
                     'Also accepted: paper [x,y] (ONE pixel on plain paper, not a colour or box), font, textDefaults, and the older groups texts, photos, subjects. '
