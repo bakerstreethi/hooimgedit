@@ -234,9 +234,8 @@ def check_shapes(manifest):
 def clean_manifest(manifest, recompose=False):
     if not isinstance(manifest, dict):
         raise ValueError('manifest must be an object')
-    extra = set(manifest) - (RECOMPOSE_KEYS if recompose else MANIFEST_KEYS)
-    if extra:
-        raise ValueError('Unsupported manifest keys for the hosted service: ' + ', '.join(sorted(extra)))
+    allowed = RECOMPOSE_KEYS if recompose else MANIFEST_KEYS
+    manifest = {key: value for key, value in manifest.items() if key in allowed}      # notes the host model adds (e.g. "instructions") are not errors
     from .recompose import normalize_manifest
     manifest = normalize_manifest(json.loads(json.dumps(manifest)))
     if not recompose:
@@ -255,6 +254,8 @@ def check_images(manifest):
             return bool(ref.get('crop'))
         return isinstance(ref, str) and (ref.startswith('attachment:') or ref.startswith('https://') or (ref.isalnum() and len(ref) == 24))
     for photo in manifest.get('photos') or []:
+        if isinstance(photo.get('image'), dict) and isinstance(photo['image'].get('uploadId'), str):
+            photo['image'] = photo['image']['uploadId']                  # {"uploadId": "..."} is the same as the bare id
         if photo.get('image') is not None and not ok(photo['image']):
             raise ValueError('image must be "attachment:N" (a file passed in photos), an https URL, an uploadId or {"crop": polygon}; server paths are never read')
     background = manifest.get('background')
@@ -509,6 +510,7 @@ def make_handler(base_url):
             self.send_header('Content-Type', mime)
             self.send_header('Cache-Control', 'no-store')
             self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Referrer-Policy', 'no-referrer')
             self.send_header('Content-Length', str(len(data)))
             for key, value in (headers or {}).items():
                 self.send_header(key, value)

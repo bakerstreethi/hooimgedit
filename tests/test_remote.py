@@ -438,3 +438,12 @@ class DeferredEditorTest(unittest.TestCase):
             self.assertTrue(any(f.get('kind') == 'cutout' for f in document['imageFrames']))      # the editor has every layer, not only the changed ones
         finally:
             os.environ.pop('HOOIMGEDIT_DEFER_EDITOR', None)
+
+
+class HostModelTolerationTest(unittest.TestCase):
+    def test_unknown_keys_are_dropped_and_uploadid_object_accepted(self):
+        from hooimgedit.remote import clean_manifest, check_images
+        manifest = clean_manifest({'instructions': 'compose it', 'photos': [{'polygon': [[0, 0], [10, 0], [10, 10], [0, 10]], 'image': {'uploadId': 'a'*24}}]}, recompose=True)
+        self.assertNotIn('instructions', manifest)
+        check_images(manifest)
+        self.assertEqual(manifest['photos'][0]['image'], 'a'*24)

@@ -663,6 +663,10 @@ def replace_photo(base_bgr, item, paper_bgr, origin_bgr=None):
     new = load_photo(item['image'], origin_bgr if origin_bgr is not None else base_bgr)
     mask = photo_mask(base_bgr, polygon, paper_bgr, band=int(item.get('band', 14)))
     ys, xs = np.where(mask > 0)
+    if len(xs) == 0:        # the frame could not be told apart from the paper: the polygon itself is the window
+        mask = np.zeros((h, w), np.uint8)
+        cv2.fillPoly(mask, [np.array(polygon, np.int32)], 255)
+        ys, xs = np.where(mask > 0)
     if len(xs) == 0:
         raise ManifestError('Photo polygon covers nothing; check its points')
     x0, y0, x1, y1 = xs.min(), ys.min(), xs.max()+1, ys.max()+1
@@ -998,6 +1002,11 @@ def build_layers(source_path, manifest, data_dir, find_font, lite=False):
         window = ellipse_mask(polygon, (h, w)) if item.get('shape') == 'ellipse' else photo_mask(img, polygon, paper, band=int(item.get('band', 14)))
         mask = cv2.bitwise_and(window, cv2.bitwise_not(keep))
         ys, xs = np.where(mask > 0)
+        if len(xs) == 0 and not window.any():      # frame not told apart from the paper: the polygon itself is the window
+            window = np.zeros((h, w), np.uint8)
+            cv2.fillPoly(window, [np.array(polygon, np.int32)], 255)
+            mask = cv2.bitwise_and(window, cv2.bitwise_not(keep))
+            ys, xs = np.where(mask > 0)
         if len(xs) == 0:
             raise ManifestError('Photo polygon covers nothing; check its points')
         x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max())+1, int(ys.max())+1
