@@ -73,8 +73,8 @@ def main():
     (pkg/'service.py').write_text(svc)
 
     shutil.copy(ROOT/'skill-lite'/'SKILL.src.md', OUT/'SKILL.md')
-    shutil.copy(ROOT/'skill-lite'/'hoo.py', OUT/'hoo.py')
     shutil.copy(ROOT/'LICENSE', OUT/'LICENSE')
+    shutil.rmtree(OUT/'hooimgedit', ignore_errors=True)      # the installed skill is instructions only: all work happens in the connector
     for p in OUT.rglob('__pycache__'):
         shutil.rmtree(p)
     sys.path.insert(0, str(ROOT))

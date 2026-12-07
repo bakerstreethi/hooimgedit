@@ -40,7 +40,7 @@ A picture area is a **window**, not a crop. The new picture is kept whole; the w
 
 ## When something fails
 
-The AI reports plainly what failed or was blocked and stops. It does not generate, crop, composite or build a substitute and call it the result. The offline script (`hoo.py recompose` / `page`) is a fallback for sandboxes that have OpenCV, not part of the main route.
+The AI reports plainly what failed or was blocked and stops. It does not generate, crop, composite or build a substitute and call it the result. The installed skill carries no scripts and no offline fallback: a host sandbox has no OpenCV and running anything there is a different, unverified route. The repository's CLI (`hoo.py`) is for people running the engine themselves, not for hosted AI agents.
 
 ## Known limits
 

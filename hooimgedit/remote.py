@@ -199,6 +199,38 @@ def _nums(value, count=None):
     return isinstance(value, list) and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value) and (count is None or len(value) == count)
 
 
+def _num(v):
+    if isinstance(v, str):
+        try:
+            return float(v.strip())
+        except ValueError:
+            return v
+    return v
+
+
+def _coerce_geometry(manifest):
+    """Hosts spell coordinates in different ways: numeric strings, a flat [x1,y1,x2,y2,...] polygon, a box where a polygon is wanted. Make them the one form."""
+    def fix(item, rect_from_box):
+        if not isinstance(item, dict):
+            return
+        for key in ('box', 'styleBox', 'polygon', 'paper'):
+            value = item.get(key)
+            if isinstance(value, list):
+                value = [[_num(c) for c in p] if isinstance(p, list) else _num(p) for p in value]
+                if key == 'polygon' and len(value) >= 6 and len(value) % 2 == 0 and all(isinstance(c, (int, float)) for c in value):
+                    value = [[value[i], value[i+1]] for i in range(0, len(value), 2)]
+                item[key] = value
+        if rect_from_box and not item.get('polygon') and _nums(item.get('box'), 4):
+            x0, y0, x1, y1 = item['box']
+            item['polygon'] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    for group in ('elements', 'texts', 'photos', 'subjects', 'cutouts'):
+        for item in manifest.get(group) or []:
+            fix(item, group == 'photos' or (group == 'elements' and isinstance(item, dict) and item.get('action') == 'image'))
+    if isinstance(manifest.get('paper'), list):
+        manifest['paper'] = [_num(c) for c in manifest['paper']]
+    return manifest
+
+
 def check_shapes(manifest):
     from .recompose import normalize_manifest
     manifest = normalize_manifest(manifest)
@@ -237,7 +269,7 @@ def clean_manifest(manifest, recompose=False):
     allowed = RECOMPOSE_KEYS if recompose else MANIFEST_KEYS
     manifest = {key: value for key, value in manifest.items() if key in allowed}      # notes the host model adds (e.g. "instructions") are not errors
     from .recompose import normalize_manifest
-    manifest = normalize_manifest(json.loads(json.dumps(manifest)))
+    manifest = _coerce_geometry(normalize_manifest(_coerce_geometry(json.loads(json.dumps(manifest)))))
     if not recompose:
         for photo in manifest.get('photos') or []:
             if not (isinstance(photo.get('image'), dict) and photo['image'].get('crop')):

@@ -10,10 +10,10 @@ description: >-
   picture. The person never has to name this skill or pick it from a menu. Result: the finished picture plus a
   click-to-edit editor for fine tuning. Not for drawing a new image.
 license: AGPL-3.0-or-later
-compatibility: Works through the HooImgEdit connector (tool edit_poster), which needs no code sandbox. Optional offline fallback needs python3 with numpy, opencv-python-headless and Pillow.
+compatibility: Works only through the HooImgEdit connector (tool edit_poster). It needs no code sandbox, no OpenCV and no local scripts.
 metadata:
   author: bakerstreethi
-  version: "0.5"
+  version: "0.6"
   repository: https://github.com/bakerstreethi/hooimgedit
 ---
 
@@ -31,7 +31,7 @@ Edits the text and pictures inside a finished picture. **You look at it once and
 
 **You never crop, resize, mask, composite or draw any picture yourself, and never write your own editor page.** That includes making a round portrait: say `"shape": "ellipse"` on the picture area and give the whole new picture; the service keeps it complete and uses the shape only as a window (the person can move and zoom the picture inside it in the editor).
 
-**If the tool is blocked, missing or fails:** say plainly what happened and stop. Do not regenerate the picture, do not build a substitute with your own code and call it the result, and do not write your own editor. If the connector is not available at all and you have a code sandbox with OpenCV, use the offline fallback at the end; otherwise tell the person what is missing.
+**If the tool is blocked, missing or fails:** say plainly what happened (quote the error in one line) and stop. Do not regenerate the picture, do not run any script or code in your sandbox (it has no OpenCV and is not part of this route), do not build a substitute with PIL/HTML and call it the result, and do not write your own editor. Only the connector does the work.
 
 Never ask "do you want to use HooImgEdit?", "which editor?" or "image or editor?". "Edit this" with no new image means the most recent image in this chat.
 
@@ -45,7 +45,7 @@ Work in two passes; finish pass A before writing any JSON.
 
 **Pass A, in words.** Sweep top band, middle, bottom, corners and edges. One line per thing: what it is, its kind, rough position. Kinds (an open list): text block (EVERY line counted one by one: headlines, quotes, button labels, web addresses, small print); picture area (photo window, QR code, logo; note its shape: rectangle, circle, tilted); foreground subject (person, animal, vehicle, product, plant); sticker, icon, badge, ribbon, doodle, sparkle, frame, other decoration; background (the rest). Would the person want to retype it, swap it, move it, delete it, or keep it on top when the backdrop changes? Then it needs its own line. When unsure, list it.
 
-**Pass B, `elements`.** One entry per line of pass A; check the counts match. Coordinates are pixels of the picture as you see it; boxes are `[x0,y0,x1,y1]`; rough is fine, tight is better. Include a thing's own outline in its box.
+**Pass B, `elements`: the ONLY format.** Send exactly `{"imageSize": [w,h], "elements": [...]}` as `manifest`, with exactly the fields listed in the table below: no other keys anywhere (no `instructions`, `notes`, `texts`, `photos`, `subjects`), each element carrying only its own fields. Coordinates are plain numbers in the pixels of the picture you were shown; `polygon` is a list of `[x, y]` pairs (four corners, clockwise from top-left); `box` is `[x0,y0,x1,y1]`. `image` is always a plain string: `"attachment:N"`, an https URL, or an uploadId; never an object (except `{"crop": polygon}`) and never a file path. One entry per line of pass A; check the counts match. Rough is fine, tight is better. Include a thing's own outline in its box.
 
 ```json
 {"imageSize": [706, 1536],
@@ -73,7 +73,11 @@ Notes:
 - To place a QR code or logo that must not be cropped, use an `image` rectangle with the SAME width:height as that picture and keep its white margin; it is pasted, never redrawn.
 - A new background: `"background": {"path": "attachment:N", "focus": [0.9, 0.5]}` plus a `cutout` per person or thing that stays in front. Optional `decor` and `outline` as in the older groups below.
 - If one element fails, keep all others and change only that one (for example `"mode": "rect"` for a cutout). A simplified inventory used to get past an error is a failed result: report the error instead.
-- Older groups still work next to `elements`: `texts`, `photos` (with `band`, `shape`, `image`, `focus`, `zoom`), `subjects` (`mode`: auto, paper, color, rect), `paper` [x,y] (one pixel of plain paper).
+- Optional fields on an `image` element: `focus` [0..1,0..1] and `zoom` (>=1) choose which part of the new picture shows in the window; `band` widens the edge cleanup. On a `cutout`: `mode` (`auto`, `rect`).
+
+## Several pictures into several windows
+
+One `image` element per window, each with its own `image`: `"attachment:1"`, `"attachment:2"`, … in the order you passed `photos`. If the person gives more pictures than windows (or fewer), say in one line how you matched them and go ahead; do not stop to ask unless it truly cannot be guessed. Do not crop pictures yourself to remove screenshot bars or phone UI; that is the person's call, afterwards, in the editor.
 
 ## Always say which path you used
 
@@ -87,14 +91,3 @@ Compare the result with the original: changed lines (position, weight, colour, o
 
 - Preserve untouched pixels; do not rewrite wording the person did not ask to change, and do not "fix" their spelling or translation.
 - Do not paste image data into any call. Do not regenerate, crop or composite the picture yourself.
-
-## Offline fallback (only when the connector is not available)
-
-For a code sandbox with `python3 -c "import numpy, cv2, PIL"` working (try `pip install --quiet --break-system-packages numpy opencv-python-headless pillow` once), run from this skill's folder with the same inventory saved as `manifest.json`:
-
-```
-python3 hoo.py recompose POSTER.png manifest.json -o POSTER-edited.png     # the finished picture
-python3 hoo.py page POSTER.png manifest.json -o poster-editor.html --image-size W H   # an editor file
-```
-
-Send the PNG (and the editor page) back; `warnings` in the printed JSON are passed on in plain words. Never overwrite the original. If neither the connector nor the script works, say what is missing in one line.
