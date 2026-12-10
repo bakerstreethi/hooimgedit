@@ -17,7 +17,7 @@ cutout = ["onnxruntime>=1.17"]
 hooimgedit = "hooimgedit.service:main"
 
 [tool.setuptools.package-data]
-hooimgedit = ["web/*", "engine/*.py", "engine/*.swift"]
+hooimgedit = ["web/*", "engine/*.py", "engine/*.swift", "models/*.onnx"]
 
 [tool.setuptools.packages.find]
 include = ["hooimgedit*"]

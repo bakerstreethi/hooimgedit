@@ -141,21 +141,30 @@ def saliency_allowed():
     return limit is None or limit >= SALIENCY_NEEDS_MB
 
 
+LOW_MEMORY_MODEL = Path(__file__).resolve().parent/'models'/'u2netp_224.onnx'     # 4.5 MB U2-Net-P at 224 px (Apache-2.0); peak about 220 MB
+
+
 def saliency(img_bgr, model_path):
-    """Soft 0..1 map of salient things; coarse, used only as a prior for GrabCut."""
+    """Soft 0..1 map of salient things; coarse, used only as a prior for GrabCut.
+
+    A server with under 900 MB uses the small model (coarser prior, GrabCut still refines the edge) instead of dropping to a plain box."""
     import onnxruntime as ort
     h, w = img_bgr.shape[:2]
-    if not saliency_allowed():
+    if saliency_allowed():
+        path, side = str(model_path), 320
+    elif LOW_MEMORY_MODEL.is_file() and os.environ.get('HOOIMGEDIT_SALIENCY', '').lower() not in ('off', '0', 'false'):
+        path, side = str(LOW_MEMORY_MODEL), 224
+    else:
         raise MemoryError(f'this server has {memory_limit_mb()} MB of memory and the cut-out model needs about 0.5 GB while it runs; '
                           'set HOOIMGEDIT_SALIENCY=on to force it, or use a 1 GB+ server')
-    session = _SESSIONS.get(str(model_path))
+    session = _SESSIONS.get(path)
     if session is None:
         options = ort.SessionOptions()
         options.enable_cpu_mem_arena = False
         options.enable_mem_pattern = False
         options.intra_op_num_threads = 1
-        session = _SESSIONS[str(model_path)] = ort.InferenceSession(str(model_path), sess_options=options, providers=['CPUExecutionProvider'])
-    x = cv2.cvtColor(cv2.resize(img_bgr, (320, 320), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB).astype('float32')/255
+        session = _SESSIONS[path] = ort.InferenceSession(path, sess_options=options, providers=['CPUExecutionProvider'])
+    x = cv2.cvtColor(cv2.resize(img_bgr, (side, side), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2RGB).astype('float32')/255
     x = ((x-[0.485, 0.456, 0.406])/[0.229, 0.224, 0.225]).transpose(2, 0, 1)[None].astype('float32')
     out = session.run(None, {session.get_inputs()[0].name: x})[0][0, 0]
     out = (out-out.min())/(out.max()-out.min()+1e-8)
@@ -703,7 +712,7 @@ def recompose(source_path, manifest, data_dir, find_font):
         prior = None
         if any(s.get('mode') not in ('rect', 'color', 'paper') for s in subjects):
             try:
-                prior = saliency(img, ensure_model(data_dir))
+                prior = saliency(img, ensure_model(data_dir) if saliency_allowed() else None)
             except Exception as error:  # no onnxruntime, offline, bad checksum: degrade, do not fail
                 warnings.append(f'Saliency model unavailable ({type(error).__name__}: {error}); '
                                 'using box-only cut-out, edges will be rougher. pip install onnxruntime to enable it.')
@@ -937,7 +946,7 @@ def build_layers(source_path, manifest, data_dir, find_font, lite=False):
     prior = None
     if any(s.get('mode', 'auto') not in ('rect', 'color', 'paper') for s in subjects + cutouts):
         try:
-            prior = saliency(img, ensure_model(data_dir))      # same model and GrabCut refinement the PNG route uses
+            prior = saliency(img, ensure_model(data_dir) if saliency_allowed() else None)      # same model and GrabCut refinement the PNG route uses
         except Exception as error:
             warnings.append(f'Saliency model unavailable ({type(error).__name__}); cut-outs use the box only and edges will be rougher')
     keep = np.zeros((h, w), np.uint8)
