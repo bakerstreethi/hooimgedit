@@ -76,7 +76,7 @@ def _font():
 def synthetic_manifest():
     """What a host model should send, in exactly the documented format."""
     return {'imageSize': [800, 1200], 'paper': [790, 1190], 'elements': [
-        {'label': 'headline', 'action': 'text', 'box': [55, 50, 720, 175], 'text': 'SUMMER SALE'},
+        {'label': 'headline', 'action': 'text', 'box': [55, 50, 790, 175], 'text': 'SUMMER SALE'},
         {'label': 'subtitle', 'action': 'text', 'box': [55, 185, 700, 255], 'text': 'Up to 50% off this week'},
         {'label': 'photo left', 'action': 'image', 'polygon': [[60, 300], [400, 300], [400, 640], [60, 640]]},
         {'label': 'photo right', 'action': 'image', 'polygon': [[440, 300], [740, 300], [740, 560], [440, 560]]},
@@ -205,9 +205,62 @@ def judge_editor(url, out, wait):
                     shown = page.locator('#stage .node .words').first.inner_text()
                     check(f'[{label}] editing the text changes the canvas', 'EDITED' in shown, shown[:40])
                     page.screenshot(path=str(out/f'{label}_3_edited.png'))
+            judge_pictures(page, label, mobile, viewport, out)
             check(f'[{label}] no script errors', not errors, '; '.join(errors)[:200])
             context.close()
         browser.close()
+
+
+def judge_pictures(page, label, mobile, viewport, out):
+    """Adding pictures from the file picker, and the on-canvas controls of a picture."""
+    work = Path(tempfile.mkdtemp())
+    for name, array, params in (('a.jpg', np.random.default_rng(1).integers(0, 255, (300, 400, 3), dtype=np.uint8), []),
+                                ('b.png', np.random.default_rng(2).integers(0, 255, (200, 200, 3), dtype=np.uint8), [])):
+        cv2.imwrite(str(work/name), array)
+    (work/'c.jpeg').write_bytes((work/'b.png').read_bytes())          # a PNG that claims to be a JPEG, as some pickers hand over
+    if mobile:
+        page.evaluate("document.body.dataset.panel='layers'")
+    page.set_input_files('#trayfile', [str(work/'a.jpg'), str(work/'b.png'), str(work/'c.jpeg')])
+    page.wait_for_timeout(1200)
+    shown = page.eval_on_selector_all('#tray img', 'els=>els.map(e=>e.naturalWidth)')
+    check(f'[{label}] pictures added with the file picker all display', len(shown) >= 3 and all(width > 0 for width in shown), str(shown))
+    if mobile:
+        page.evaluate("document.body.dataset.panel=''")
+    frame = page.locator('#stage .node.photo:not(.bg) .photo-content').first
+    if not frame.count():
+        check(f'[{label}] there is a picture layer to select', False)
+        return
+    frame.click(force=True)
+    page.wait_for_timeout(500)
+    node = page.locator('#stage .node.photo.active')
+    visible = {name: node.locator('.'+name).first.is_visible() for name in ('rot', 'handle', 'del', 'mover')}
+    check(f'[{label}] selected picture shows rotate, resize, move and delete controls', all(visible.values()), str(visible))
+    if mobile:
+        page.screenshot(path=str(out/f'{label}_4_picture_selected.png'))
+        return
+    before = node.bounding_box()
+    page.mouse.move(before['x']+before['width']/2, before['y']+before['height']/2)
+    page.mouse.down()
+    page.mouse.move(before['x']+before['width']/2+40, before['y']+before['height']/2+30, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(400)
+    after = page.locator('#stage .node.photo.active').bounding_box()
+    check(f'[{label}] dragging the picture body moves it (no special button)', abs(after['x']-before['x']) > 20, f'moved {after["x"]-before["x"]:.0f}px')
+    box = page.locator('#stage .node.photo.active').bounding_box()
+    rot = page.locator('#stage .node.photo.active .rot').bounding_box()
+    cx, cy = box['x']+box['width']/2, box['y']+box['height']/2
+    page.mouse.move(rot['x']+rot['width']/2, rot['y']+rot['height']/2)
+    page.mouse.down()
+    page.mouse.move(cx+box['width']/2+60, cy, steps=8)
+    page.mouse.up()
+    page.wait_for_timeout(400)
+    angle = page.evaluate("(()=>{const n=document.querySelector('#stage .node.photo.active');return n?n.style.transform:''})()")
+    check(f'[{label}] dragging the rotate handle rotates the picture', 'rotate(0deg)' not in angle and 'rotate' in angle, angle)
+    page.screenshot(path=str(out/f'{label}_4_picture_selected.png'))
+    count = page.locator('#stage .node').count()
+    page.locator('#stage .node.photo.active .del').click(force=True)
+    page.wait_for_timeout(3000)
+    check(f'[{label}] the top-right x erases the picture layer', page.locator('#stage .node').count() == count-1, f'{count} -> {page.locator("#stage .node").count()}')
 
 
 def main():

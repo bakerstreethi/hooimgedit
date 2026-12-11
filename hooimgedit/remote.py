@@ -660,6 +660,11 @@ def make_handler(base_url):
                         raise ValueError('Expected PNG')
                     (service.DATA/(doc['id']+'.png')).write_bytes(raw)
                     return self.send(200, {'saved': True})
+                if route == '/api/erase':
+                    payload = json.loads(self.body(1_000_000))
+                    if not self.key_ok(payload.get('id'), parse_qs(parts.query).get('token', [''])[0]):
+                        return self.send(403, {'error': 'Invalid editor session'})
+                    return self.send(200, service.erase_frame(payload['id'], payload['layer']))
                 if route == '/api/analyze':
                     return self.send(403, {'error': 'Open the poster through your AI assistant or the upload address; the hosted editor opens prepared documents.'})
                 return self.send(404, {'error': 'Unknown endpoint'})

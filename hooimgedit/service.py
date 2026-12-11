@@ -666,3 +666,39 @@ def main(argv=None):
 
 if __name__=='__main__':
     sys.exit(main())
+
+
+def erase_frame(doc_id, layer_id):
+    """Fill the area of a picture layer from its surroundings in the base picture; returns the patch and where it goes."""
+    import base64
+    import cv2
+    import numpy as np
+    from .recompose import erase
+    doc = read_doc(doc_id)
+    frame = next((f for f in doc.get('imageFrames') or [] if f.get('id') == layer_id), None)
+    if frame is None:
+        raise ValueError('No such picture layer')
+
+    def decode(url, flags):
+        return cv2.imdecode(np.frombuffer(base64.b64decode(url.split(',')[-1]), np.uint8), flags)
+    base = decode(doc['source'], cv2.IMREAD_COLOR)
+    h, w = base.shape[:2]
+    x, y, fw, fh = [int(round(frame[key])) for key in ('x', 'y', 'w', 'h')]
+    window = np.full((max(1, fh), max(1, fw)), 255, np.uint8)
+    if frame.get('alphaMask'):
+        alpha = decode(frame['alphaMask'], cv2.IMREAD_UNCHANGED)
+        if alpha is not None:
+            alpha = alpha[:, :, 3] if alpha.ndim == 3 and alpha.shape[2] == 4 else (alpha if alpha.ndim == 2 else cv2.cvtColor(alpha, cv2.COLOR_BGR2GRAY))
+            window = cv2.resize(alpha, (max(1, fw), max(1, fh)))
+    mask = np.zeros((h, w), np.uint8)
+    x0, y0, x1, y1 = max(0, x), max(0, y), min(w, x+fw), min(h, y+fh)
+    if x1 <= x0 or y1 <= y0:
+        raise ValueError('The picture layer is outside the poster')
+    mask[y0:y1, x0:x1] = np.where(window[y0-y:y1-y, x0-x:x1-x] > 127, 255, 0).astype(np.uint8)
+    out = erase(base, mask)
+    px, py = max(0, int(round(frame.get('px', x)))), max(0, int(round(frame.get('py', y))))
+    pw, ph = int(round(frame.get('pw', fw))), int(round(frame.get('ph', fh)))
+    px1, py1 = min(w, px+pw), min(h, py+ph)
+    crop = out[py:py1, px:px1]
+    ok, png = cv2.imencode('.png', crop)
+    return {'patch': 'data:image/png;base64,'+base64.b64encode(png.tobytes()).decode(), 'rect': [px, py, px1-px, py1-py]}
