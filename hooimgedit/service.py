@@ -690,11 +690,20 @@ def erase_frame(doc_id, layer_id):
         if alpha is not None:
             alpha = alpha[:, :, 3] if alpha.ndim == 3 and alpha.shape[2] == 4 else (alpha if alpha.ndim == 2 else cv2.cvtColor(alpha, cv2.COLOR_BGR2GRAY))
             window = cv2.resize(alpha, (max(1, fw), max(1, fh)))
-    mask = np.zeros((h, w), np.uint8)
-    x0, y0, x1, y1 = max(0, x), max(0, y), min(w, x+fw), min(h, y+fh)
-    if x1 <= x0 or y1 <= y0:
+    rotation = float(frame.get('rotation') or 0)
+    if abs(rotation) > 0.05:         # a tilted window: turn its outline about its centre, then lay it on the poster
+        turn = cv2.getRotationMatrix2D((fw/2, fh/2), -rotation, 1.0)
+        turn[0, 2] += x
+        turn[1, 2] += y
+        mask = np.where(cv2.warpAffine(window, turn, (w, h)) > 127, 255, 0).astype(np.uint8)
+    else:
+        mask = np.zeros((h, w), np.uint8)
+        x0, y0, x1, y1 = max(0, x), max(0, y), min(w, x+fw), min(h, y+fh)
+        if x1 <= x0 or y1 <= y0:
+            raise ValueError('The picture layer is outside the poster')
+        mask[y0:y1, x0:x1] = np.where(window[y0-y:y1-y, x0-x:x1-x] > 127, 255, 0).astype(np.uint8)
+    if not mask.any():
         raise ValueError('The picture layer is outside the poster')
-    mask[y0:y1, x0:x1] = np.where(window[y0-y:y1-y, x0-x:x1-x] > 127, 255, 0).astype(np.uint8)
     out = erase(base, mask)
     px, py = max(0, int(round(frame.get('px', x)))), max(0, int(round(frame.get('py', y))))
     pw, ph = int(round(frame.get('pw', fw))), int(round(frame.get('ph', fh)))

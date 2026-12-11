@@ -1032,15 +1032,29 @@ def build_layers(source_path, manifest, data_dir, find_font, lite=False):
                 bx0, by0, bx1, by1 = quad[:, 0].min(), quad[:, 1].min(), quad[:, 0].max(), quad[:, 1].max()
                 corners = np.array([[bx0, by0], [bx1, by0], [bx1, by1], [bx0, by1]], 'float32')
                 upright = float(np.abs(quad-corners).max()) <= 0.015*max(bx1-bx0, by1-by0) or item.get('tilt') is False
-            if upright:
-                # an upright window keeps the WHOLE new picture: nothing is cropped away, it can be moved and zoomed inside the window
-                longest = max(new.shape[:2])
-                keep_new = cv2.resize(new, None, fx=1600/longest, fy=1600/longest, interpolation=cv2.INTER_AREA) if longest > 1600 else new
-                frame.update(source=_data_url(keep_new), changed=True, focus=[float(v) for v in item.get('focus', (0.5, 0.5))],
-                             zoom=float(item.get('zoom', 1.0)))
-            else:
-                fitted = fit_photo(new, polygon, (h, w), (x0, y0, x1, y1), item)
-                frame.update(source=_data_url(fitted[y0:y1, x0:x1]), changed=True)
+            # Every window keeps the WHOLE new picture (nothing is cropped away): the window is a hole in the design and the
+            # picture sits under it, so it can be moved and zoomed inside. A tilted window is a rotated rectangle with the
+            # window's exact outline as its mask.
+            longest = max(new.shape[:2])
+            keep_new = cv2.resize(new, None, fx=1600/longest, fy=1600/longest, interpolation=cv2.INTER_AREA) if longest > 1600 else new
+            frame.update(source=_data_url(keep_new), changed=True, focus=[float(v) for v in item.get('focus', (0.5, 0.5))],
+                         zoom=float(item.get('zoom', 1.0)))
+            if not upright:
+                quad = order_quad(polygon)
+                top, bottom = quad[1]-quad[0], quad[2]-quad[3]
+                theta = (np.arctan2(top[1], top[0])+np.arctan2(bottom[1], bottom[0]))/2          # the window's tilt
+                cos, sin = float(np.cos(theta)), float(np.sin(theta))
+                centre = quad.mean(axis=0)
+                turn = np.array([[cos, sin], [-sin, cos]], 'float32')                          # image -> the window's own upright frame
+                local_pts = (quad-centre) @ turn.T
+                low, high = local_pts.min(axis=0), local_pts.max(axis=0)
+                fw, fh = max(8, int(np.ceil(high[0]-low[0]))), max(8, int(np.ceil(high[1]-low[1])))
+                affine = np.hstack([turn, (-(turn @ centre)-low).reshape(2, 1)]).astype('float32')
+                local = cv2.GaussianBlur(cv2.warpAffine(mask, affine, (fw, fh), flags=cv2.INTER_LINEAR), (0, 0), 0.8)
+                middle = centre+np.array([[cos, -sin], [sin, cos]], 'float32') @ ((low+high)/2)
+                frame.update(x=int(round(middle[0]-fw/2)), y=int(round(middle[1]-fh/2)), w=fw, h=fh, rotation=round(float(np.degrees(theta)), 2),
+                             alphaMask=_data_url(np.dstack([np.full_like(local, 255)]*3 + [local])))
+                frame.pop('clip', None)
         frames.append(frame)
     for index, (item, mask) in enumerate(zip(cutouts, cut_masks)):
         if lite:
@@ -1079,7 +1093,7 @@ def build_layers(source_path, manifest, data_dir, find_font, lite=False):
                 bx = tuple(int(v) for v in entry['box'])
             listed[max(0, bx[1]):min(h, bx[3]), max(0, bx[0]):min(w, bx[2])] = 255
     for frame in frames:
-        listed[frame['y']:frame['y']+frame['h'], frame['x']:frame['x']+frame['w']] = 255
+        listed[max(0, frame['y']):max(0, frame['y']+frame['h']), max(0, frame['x']):max(0, frame['x']+frame['w'])] = 255
     unlisted = unlisted_pictures(photos_found, listed)
     for box in unlisted:
         warnings.append(f'A picture-like area at {box} is not listed. It stays in the background and disappears if the background is replaced. '

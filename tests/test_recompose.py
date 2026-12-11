@@ -280,3 +280,35 @@ class WindowTest(unittest.TestCase):
         out = np.array(Image.open(io.BytesIO(png)).convert('RGB'))
         self.assertGreater(int(out[270, 260][0]), 200)      # zoomed in on the top (yellow) half: even the low part of the window is yellow
         self.assertLess(int(out[270, 260][2]), 60)
+
+
+class TiltedWindowTest(unittest.TestCase):
+    """A tilted window also keeps the whole new picture (a rotated rectangle with the window's outline as mask), so it can be moved inside."""
+
+    def test_tilted_window_keeps_whole_picture_and_matches_the_old_fitted_crop(self):
+        import tempfile
+        from hooimgedit import recompose, render
+        folder = Path(tempfile.mkdtemp())
+        poster = np.full((500, 500, 3), (60, 40, 80), np.uint8)
+        quad = np.array([[130, 120], [370, 90], [385, 330], [145, 360]], np.int32)         # tilted about -7 degrees, slightly skewed
+        cv2.fillPoly(poster, [quad], (200, 190, 170))
+        cv2.imwrite(str(folder/'p.png'), poster)
+        new = np.zeros((300, 400, 3), np.uint8)
+        new[:, :200] = (0, 200, 255)
+        new[:, 200:] = (255, 0, 0)
+        cv2.imwrite(str(folder/'n.png'), new)
+        manifest = {'elements': [{'label': 'tilted', 'action': 'image', 'image': str(folder/'n.png'), 'polygon': quad.tolist()}]}
+        document = recompose.build_layers(folder/'p.png', manifest, folder, render.find_font)
+        frame = document['imageFrames'][0]
+        self.assertNotEqual(frame['rotation'], 0)
+        self.assertEqual(Image.open(io.BytesIO(base64.b64decode(frame['source'].split(',', 1)[1]))).size, (400, 300))   # nothing cropped away
+        out = np.array(Image.open(io.BytesIO(render.render_document(document)[0])).convert('RGB')).astype(int)
+        self.assertEqual(tuple(out[20, 20]), (80, 40, 60))                                  # far outside: untouched
+        shrunk = np.zeros((500, 500), np.uint8)
+        centre = quad.mean(axis=0)
+        cv2.fillPoly(shrunk, [(centre+(quad-centre)*0.8).astype(np.int32)], 255)
+        inside = out[shrunk > 0]
+        yellow = (np.abs(inside-np.array([255, 200, 0])).sum(1) < 60).mean()
+        blue = (np.abs(inside-np.array([0, 0, 255])).sum(1) < 60).mean()
+        self.assertGreater(yellow+blue, 0.97)                                              # the window is filled by the new picture
+        self.assertTrue(0.35 < yellow < 0.65)                                               # both halves present: centred cover fit
