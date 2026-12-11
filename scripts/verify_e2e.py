@@ -247,6 +247,9 @@ def judge_pictures(page, label, mobile, viewport, out):
     check(f'[{label}] pictures added with the file picker all display', len(shown) >= 3 and all(width > 0 for width in shown), str(shown))
     if mobile:
         page.evaluate("document.body.dataset.panel=''")
+    shape = page.evaluate("""(()=>{try{const l=(doc.imageFrames||[]).find(f=>/^cutout/.test(f.id)&&f.alphaMask);if(!l)return null;setPhoto(l,tray[0]);const h=[...document.querySelectorAll('#stage .node')].find(n=>n.dataset.id===l.id||n.id===l.id);const all=[...document.querySelectorAll('#stage .photo-content')].map(e=>getComputedStyle(e).maskImage||getComputedStyle(e).webkitMaskImage);return {free:l.freeShape===true,masks:all}}catch(e){return 'err '+e}})()""")
+    if shape and isinstance(shape, dict):
+        check(f'[{label}] a picture put on a cut-out is not clipped to the old silhouette', shape['free'], str(shape))
     frame = page.locator('#stage .node.photo:not(.bg) .photo-content').first
     if not frame.count():
         check(f'[{label}] there is a picture layer to select', False)
