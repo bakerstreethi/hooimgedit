@@ -82,6 +82,7 @@ def main():
             page.click('#shapetoggle'); page.wait_for_timeout(300)
             mask = page.evaluate("getComputedStyle(document.querySelector('#stage .node.photo.active .photo-content')).maskImage")
             check('"no window shape" turns the clipping off', mask in ('none', '', None), str(mask)[:40])
+            left0 = page.evaluate("document.querySelector('#stage .node.photo.active').style.left")
             # wheel zoom (also trackpad pinch) sets the composition
             c = page.locator('#stage .node.photo.active').bounding_box()
             vx0, vx1, vy0, vy1 = max(c['x'], 0), min(c['x']+c['width'], 1280), max(c['y'], 0), min(c['y']+c['height'], 900)
@@ -109,13 +110,24 @@ def main():
             page.mouse.move(e['x']+e['width']/2, e['y']+e['height']/2); page.mouse.down(); page.mouse.move(e['x']+e['width']/2-60, e['y']+e['height']/2, steps=6); page.mouse.up(); page.wait_for_timeout(400)
             after = page.evaluate("(()=>{const n=document.querySelector('#stage .node.photo.active');return [n.offsetWidth,n.offsetHeight]})()")
             check('dragging a side edge changes only that dimension', after[0] < before[0]-30 and abs(after[1]-before[1]) <= 1, f'{before} -> {after}')
-            # delete, then bring it back from the layer list
+            # a picture the user put in is deleted as a picture (original comes back); a second delete erases the original element
+            page.locator('#stage .node.photo.active .del').click(force=True); page.wait_for_timeout(800)
+            check('deleting a picture I put in removes that picture, not the frame', page.locator('#layers .layer.gone').count() == 0 and page.locator('#stage .node.photo').count() == total, str(page.locator('#layers .layer.gone').count()))
             page.locator('#stage .node.photo.active .del').click(force=True); page.wait_for_timeout(3000)
             gone = page.locator('#layers .layer.gone')
-            check('a deleted layer stays in the list so it can be restored', gone.count() >= 1, str(gone.count()))
+            check('deleting an original element erases it and keeps it in the list for restoring', gone.count() >= 1, str(gone.count()))
             if gone.count():
                 gone.first.click(); page.wait_for_timeout(600)
                 check('restoring brings the layer back on the canvas', page.locator('#stage .node.photo').count() == total)
+                # drag far away, then bring it home
+                page.locator('#layers button.layer', has_text='big subject').click(); page.wait_for_timeout(300)
+                x0 = page.evaluate("document.querySelector('#stage .node.photo.active').style.left")
+                mv = page.locator('#stage .node.photo.active .mover').bounding_box()
+                page.mouse.move(mv['x']+16, mv['y']+16); page.mouse.down(); page.mouse.move(mv['x']+200, mv['y']+120, steps=6); page.mouse.up(); page.wait_for_timeout(300)
+                x1 = page.evaluate("document.querySelector('#stage .node.photo.active').style.left")
+                page.evaluate("document.querySelector('#homebtn').click()"); page.wait_for_timeout(300)
+                x2 = page.evaluate("document.querySelector('#stage .node.photo.active').style.left")
+                check('"back to its original place" returns a moved frame', x2 == left0 and x2 != x1, f'{left0} ... {x1} -> {x2}')
             check('no script errors (desktop)', not errors, str(errors)[:200])
             browser.close()
     finally:
