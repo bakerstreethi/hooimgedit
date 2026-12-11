@@ -50,3 +50,15 @@ body[data-panel=props] #inspector{max-height:40dvh}
 .rot{display:none;position:absolute;top:-36px;left:50%;margin-left:-14px;width:28px;height:28px;border-radius:50%;background:#fff;color:#7950d1;border:2px solid #7950d1;align-items:center;justify-content:center;font-size:16px;line-height:1;cursor:grab;touch-action:none;z-index:5}.node.active .rot{display:flex}.node.photo .rot,.node.photo .del{pointer-events:auto}.node.active.photo{touch-action:none}.node.active.photo .del{display:flex}
 @media(max-width:800px){.rot{width:32px;height:32px;margin-left:-16px;top:-44px;font-size:18px}.del{width:32px;height:32px;top:-16px;right:-16px}}
 .node.active{z-index:9}
+
+.eh{position:absolute;display:none;touch-action:none;pointer-events:auto;z-index:4}
+.node.active.photo .eh{display:block}
+.eh::after{content:"";position:absolute;background:#fff;border:2px solid #7950d1;border-radius:6px}
+.eh-n,.eh-s{left:18%;right:18%;height:22px;cursor:ns-resize}.eh-n{top:-11px}.eh-s{bottom:-11px}
+.eh-e,.eh-w{top:18%;bottom:18%;width:22px;cursor:ew-resize}.eh-e{right:-11px}.eh-w{left:-11px}
+.eh-n::after,.eh-s::after{left:50%;top:50%;width:34px;height:8px;margin:-4px 0 0 -17px}
+.eh-e::after,.eh-w::after{left:50%;top:50%;width:8px;height:34px;margin:-17px 0 0 -4px}
+.eh-nw,.eh-ne,.eh-sw{width:26px;height:26px}.eh-nw{top:-13px;left:-13px;cursor:nwse-resize}.eh-ne{top:-13px;right:-13px;cursor:nesw-resize}.eh-sw{bottom:-13px;left:-13px;cursor:nesw-resize}
+.eh-nw::after,.eh-ne::after,.eh-sw::after{left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%}
+.node:not(.bg){z-index:1}.node.active:not(.bg){z-index:9}.node.bg,.node.bg.active{z-index:0}
+.layer.gone{color:#98a0b3;font-style:italic}
