@@ -45,3 +45,5 @@ body[data-panel=props] #inspector{max-height:40dvh}
 @media(max-width:800px){.zoom{top:auto!important;right:auto!important;left:10px;bottom:68px}body[data-panel=layers] .zoom,body[data-panel=props] .zoom{bottom:calc(56px + 40dvh + 8px)}}
 .node.photo{pointer-events:none}.node.photo .photo-content,.node.photo .mover,.node.photo .handle{pointer-events:auto}.node.photo.bg .photo-content{pointer-events:none}
 #viewbox{display:grid;gap:6px;margin:8px 0}#viewbox label{display:grid;grid-template-columns:56px 1fr;align-items:center;gap:8px;font-size:13px;color:#5a6479}#viewbox input{width:100%}
+@media(max-width:520px){header b{display:none}header{gap:6px;padding:8px 8px}nav{min-width:0;gap:4px}nav button{padding:7px 8px}html,body{overflow-x:hidden}}
+#emptynote::before{content:'';display:block;width:28px;height:28px;margin:0 auto 14px;border:3px solid #d9d0f2;border-top-color:#6242b3;border-radius:50%;animation:hoospin 1s linear infinite}@keyframes hoospin{to{transform:rotate(360deg)}}

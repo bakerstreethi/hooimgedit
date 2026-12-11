@@ -365,6 +365,7 @@ def building_path(identifier):
 def _build_editor(image, manifest, identifier):
     """Full layers for the editor (every line, picture and cut-out): slower, so it runs after the finished picture was returned."""
     try:
+        time.sleep(float(os.environ.get('HOOIMGEDIT_TEST_BUILD_DELAY') or 0))      # lets the end-to-end check see the "preparing" state
         document = service.layers_poster(image, manifest)
         _publish_document(identifier)
     except Exception as error:       # leave a readable reason instead of a link that spins forever

@@ -8,3 +8,4 @@ dist/*
 .DS_Store
 user-data/
 build/
+e2e-out/
